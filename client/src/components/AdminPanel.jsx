@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Search, Download, Trash2, Calendar, MapPin, Hash, Plus, PhoneCall, Award, CheckCircle2, Crown, User, RefreshCw, LogOut, Key, ShieldCheck, Check, Shield, Lock, Eye, EyeOff, UserX, Clock, Layers, Edit3 } from 'lucide-react';
+import { Users, Search, Download, Trash2, Calendar, MapPin, Hash, Plus, PhoneCall, Award, CheckCircle2, Crown, User, RefreshCw, LogOut, Key, ShieldCheck, Check, Shield, Lock, Eye, EyeOff, UserX, Clock, Layers, Edit3, MessageCircle } from 'lucide-react';
 import { API_URL } from '../config';
 import FollowupDashboard from './FollowupDashboard';
 import UserManagement from './UserManagement';
@@ -34,7 +34,7 @@ export default function AdminPanel() {
   // Registrations state
   const [registrations, setRegistrations] = useState([]);
   const [loadingRegs, setLoadingRegs] = useState(true);
-  const [leadCounts, setLeadCounts] = useState({ original: 0, other: 0, future: 0, coldcall: 0, confirmed: 0, admincall: 0, notinterested: 0, total: 0 });
+  const [leadCounts, setLeadCounts] = useState({ original: 0, whatsapp: 0, other: 0, future: 0, coldcall: 0, confirmed: 0, admincall: 0, notinterested: 0, total: 0 });
   const [recentActivities, setRecentActivities] = useState([]);
 
   // Workshops state
@@ -61,7 +61,7 @@ export default function AdminPanel() {
   }, [isAuthenticated]);
 
   useEffect(() => {
-    if (isAuthenticated && ['original', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(activeTab)) {
+    if (isAuthenticated && ['original', 'whatsapp', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(activeTab)) {
       fetchRegistrations(activeTab, selectedWorkshopId);
     }
   }, [isAuthenticated, activeTab, selectedWorkshopId]);
@@ -83,7 +83,7 @@ export default function AdminPanel() {
     const targetWs = typeof wsOverride === 'string' ? wsOverride : selectedWorkshopId;
     const wsQuery = targetWs && targetWs !== 'all' ? `&workshopId=${encodeURIComponent(targetWs)}` : '';
     const wsOnlyQuery = targetWs && targetWs !== 'all' ? `?workshopId=${encodeURIComponent(targetWs)}` : '';
-    const isLeadTab = ['original', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(targetTab);
+    const isLeadTab = ['original', 'whatsapp', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(targetTab);
     setLoadingRegs(true);
     try {
       const requests = [
@@ -426,7 +426,7 @@ export default function AdminPanel() {
           
           {/* Main 6 Switcher Buttons */}
           <div className="flex flex-wrap items-center bg-[#101018] p-1.5 rounded-2xl border border-white/10 gap-1.5 shadow-xl w-full xl:w-auto">
-            {/* 1. ORIGINAL LEADS BUTTON (Website & WhatsApp) */}
+            {/* 1. ORIGINAL LEADS BUTTON (Website) */}
             <button 
               onClick={() => setActiveTab('original')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
@@ -441,6 +441,24 @@ export default function AdminPanel() {
                 activeTab === 'original' ? 'bg-white/20 text-white' : 'bg-white/10 text-white/70'
               }`}>
                 {leadCounts.original}
+              </span>
+            </button>
+
+            {/* 1.2 WHATSAPP LEADS BUTTON (Right side of Original Leads) */}
+            <button 
+              onClick={() => setActiveTab('whatsapp')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
+                activeTab === 'whatsapp' 
+                  ? 'bg-green-600 text-white shadow-[0_0_20px_rgba(22,163,74,0.45)]' 
+                  : 'text-green-300/80 hover:text-green-200 hover:bg-green-500/10 border border-green-500/20'
+              }`}
+            >
+              <MessageCircle size={16} /> 
+              <span>WhatsApp Leads</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                activeTab === 'whatsapp' ? 'bg-white/20 text-white' : 'bg-green-500/20 text-green-300'
+              }`}>
+                {leadCounts.whatsapp || 0}
               </span>
             </button>
 
@@ -696,7 +714,7 @@ export default function AdminPanel() {
         )}
 
         {/* ── Tab Views ── */}
-        {(activeTab === 'original' || activeTab === 'other' || activeTab === 'future' || activeTab === 'coldcall' || activeTab === 'confirmed' || activeTab === 'admincall' || activeTab === 'notinterested') && (
+        {(activeTab === 'original' || activeTab === 'whatsapp' || activeTab === 'other' || activeTab === 'future' || activeTab === 'coldcall' || activeTab === 'confirmed' || activeTab === 'admincall' || activeTab === 'notinterested') && (
           <FollowupDashboard 
             registrations={registrations} 
             loadingRegs={loadingRegs}

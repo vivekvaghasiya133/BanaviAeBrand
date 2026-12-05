@@ -62,8 +62,8 @@ const registrationSchema = new mongoose.Schema({
   source: { type: String, default: 'Direct' },
   workshopId: { type: String, default: '' },
   workshopDate: { type: String, default: '' },
-  // Lead Categories: 'original' (Website/WhatsApp) | 'other' (Manual/Other) | 'future' | 'coldcall' | 'confirmed'
-  leadType: { type: String, enum: ['original', 'other', 'future', 'coldcall', 'confirmed'], default: 'original', index: true },
+  // Lead Categories: 'original' (Website) | 'whatsapp' (Wababa/WhatsApp) | 'other' (Manual/Other) | 'future' | 'coldcall' | 'confirmed'
+  leadType: { type: String, enum: ['original', 'whatsapp', 'other', 'future', 'coldcall', 'confirmed'], default: 'original', index: true },
   tag: { type: String, default: '', index: true },
   confirmedAt: { type: Date },
   confirmedCourse: { type: String, default: '' },
@@ -557,6 +557,9 @@ app.get('/api/admin/registrations', async (req, res) => {
     if (leadType === 'original') {
       query.$or = [{ leadType: 'original' }, { leadType: { $exists: false } }, { leadType: null }];
       query.latestOutcome = { $nin: ['Admin Call', 'Not Interested'] };
+    } else if (leadType === 'whatsapp') {
+      query.leadType = 'whatsapp';
+      query.latestOutcome = { $nin: ['Admin Call', 'Not Interested'] };
     } else if (leadType === 'other') {
       query.leadType = 'other';
       query.latestOutcome = { $nin: ['Admin Call', 'Not Interested'] };
@@ -633,6 +636,10 @@ app.get('/api/admin/lead-counts', async (req, res) => {
             },
             { $count: 'count' }
           ],
+          whatsapp: [
+            { $match: { leadType: 'whatsapp', latestOutcome: { $nin: ['Admin Call', 'Not Interested'] } } },
+            { $count: 'count' }
+          ],
           other: [
             { $match: { leadType: 'other', latestOutcome: { $nin: ['Admin Call', 'Not Interested'] } } },
             { $count: 'count' }
@@ -682,6 +689,7 @@ app.get('/api/admin/lead-counts', async (req, res) => {
       success: true,
       counts: {
         original: result.original[0]?.count || 0,
+        whatsapp: result.whatsapp[0]?.count || 0,
         other: result.other[0]?.count || 0,
         future: result.future[0]?.count || 0,
         coldcall: result.coldcall[0]?.count || 0,
@@ -839,7 +847,7 @@ app.patch('/api/admin/registrations/:id/move', async (req, res) => {
     }
 
     const { targetType, callerName, note } = req.body;
-    if (!targetType || !['original', 'other', 'future', 'coldcall', 'confirmed'].includes(targetType)) {
+    if (!targetType || !['original', 'whatsapp', 'other', 'future', 'coldcall', 'confirmed'].includes(targetType)) {
       return res.status(400).json({ success: false, error: 'Invalid target type' });
     }
 
@@ -851,7 +859,7 @@ app.patch('/api/admin/registrations/:id/move', async (req, res) => {
     const oldType = lead.leadType || 'original';
     lead.leadType = targetType;
 
-    // If moving out of Not Interested or Admin Call into Future / Original / Other / Cold Call, clear closed outcome
+    // If moving out of Not Interested or Admin Call into Future / Original / WhatsApp / Other / Cold Call, clear closed outcome
     if (lead.latestOutcome === 'Not Interested' || lead.latestOutcome === 'Admin Call') {
       lead.latestOutcome = targetType === 'future' ? 'Future Lead' : 'Call Again';
     } else if (targetType === 'future') {
@@ -860,6 +868,7 @@ app.patch('/api/admin/registrations/:id/move', async (req, res) => {
 
     const labelMap = {
       original: 'Original Leads',
+      whatsapp: 'WhatsApp Leads',
       other: 'Other Leads',
       future: 'Future Leads',
       coldcall: 'Cold Call',
@@ -1021,7 +1030,11 @@ app.post('/api/admin/registrations', async (req, res) => {
     }
 
     const sourceLower = (source || 'Manual Entry').trim().toLowerCase();
-    const defaultTypeForSource = (sourceLower.includes('whatsapp') || sourceLower.includes('website')) ? 'original' : 'other';
+    const defaultTypeForSource = sourceLower.includes('whatsapp')
+      ? 'whatsapp'
+      : sourceLower.includes('website')
+      ? 'original'
+      : 'other';
     const resolvedLeadType = isConfirmed ? 'confirmed' : (req.body.leadType || defaultTypeForSource);
 
     const newReg = new Registration({
@@ -1151,10 +1164,11 @@ app.post('/api/admin/registrations/:id/followups', async (req, res) => {
   }
 });
 
-// ── WhatsApp Webhook (Auto-Capture Incoming WhatsApp Leads into Original Leads) ──
+// ── WhatsApp Webhook (Auto-Capture Incoming WhatsApp / Wababa Leads into WhatsApp Leads Tab) ──
 const WA_VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN || 'banaviaebrand_wa_2026';
+const WA_WEBHOOK_SECRET = process.env.WA_WEBHOOK_SECRET || 'banaviaebrand_wa_2026';
 
-app.get('/api/webhooks/whatsapp', (req, res) => {
+app.get(['/api/webhooks/whatsapp', '/api/leads/whatsapp'], (req, res) => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
@@ -1162,19 +1176,37 @@ app.get('/api/webhooks/whatsapp', (req, res) => {
   if (mode === 'subscribe' && token === WA_VERIFY_TOKEN && challenge) {
     return res.status(200).send(challenge);
   }
-  return res.json({ success: true, status: 'WhatsApp Webhook Active', verifyToken: WA_VERIFY_TOKEN });
+  return res.json({
+    success: true,
+    status: 'WhatsApp Lead Receiver Active',
+    verifyToken: WA_VERIFY_TOKEN,
+    authHeaderExample: `Authorization: Bearer ${WA_WEBHOOK_SECRET}`
+  });
 });
 
-app.post('/api/webhooks/whatsapp', async (req, res) => {
+const handleIncomingWhatsAppLead = async (req, res) => {
   try {
+    // Validate token if provided in header or query
+    const authHeader = req.headers['authorization'] || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
+    const apiKey = req.headers['x-api-key'] || req.headers['x-webhook-token'] || req.query.token || '';
+    const providedToken = bearerToken || String(apiKey).trim();
+
+    if (providedToken && providedToken !== WA_WEBHOOK_SECRET) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Invalid webhook token' });
+    }
+
     const body = req.body || {};
 
-    // Extract phone, name & message across Wababa, Meta Cloud API, AiSensy, Pabbly/Zapier, or generic payloads
+    // Extract phone, name & message across Wababa.in, Meta Cloud API, Pabbly/Zapier, or external software payloads
     let rawPhone = '';
     let rawName = '';
     let messageText = '';
+    let extraCity = '';
+    let extraEmail = '';
+    let extraProfession = '';
+    let extraTag = '';
 
-    // 1. Meta WhatsApp Cloud API format
     const metaValue = body?.entry?.[0]?.changes?.[0]?.value;
     if (metaValue?.messages?.[0]) {
       const msg = metaValue.messages[0];
@@ -1183,11 +1215,21 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
       rawName = contact?.profile?.name || '';
       messageText = msg.text?.body || msg.button?.text || `[${msg.type || 'WhatsApp'} message]`;
     } else {
-      // 2. Wababa / Pabbly / Custom JSON format
-      const d = body.data || body.payload || body;
-      rawPhone = d.phone || d.from || d.mobile || d.sender || d.wa_id || d.contact?.phone || d.contact?.wa_id || '';
-      rawName = d.name || d.senderName || d.pushName || d.profileName || d.contact?.name || '';
-      messageText = d.message || d.text?.body || (typeof d.text === 'string' ? d.text : '') || d.body || d.caption || 'Incoming WhatsApp Inquiry';
+      const d = body.data || body.payload || body.lead || body;
+      rawPhone =
+        d.phone || d.mobile || d.number || d.whatsapp || d.whatsapp_number ||
+        d.from || d.sender || d.wa_id || d.contact?.phone || d.contact?.wa_id ||
+        d.customer?.phone || body.phone || body.from || '';
+      rawName =
+        d.name || d.fullName || d.full_name || d.customer_name || d.senderName ||
+        d.pushName || d.profileName || d.contact?.name || d.customer?.name || body.name || '';
+      messageText =
+        d.message || d.inquiry || d.note || d.whyJoin || d.text?.body ||
+        (typeof d.text === 'string' ? d.text : '') || d.body || d.caption || 'Incoming WhatsApp Inquiry';
+      extraCity = d.city || body.city || '';
+      extraEmail = d.email || body.email || '';
+      extraProfession = d.profession || body.profession || '';
+      extraTag = d.tag || body.tag || '';
     }
 
     let cleanPhone = String(rawPhone).trim().replace(/[\s\-\(\)\.\+]/g, '');
@@ -1198,11 +1240,12 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
     }
 
     if (!cleanPhone || cleanPhone.length < 8) {
-      return res.status(200).json({ success: false, ignored: true, reason: 'No valid phone number in payload' });
+      return res.status(400).json({ success: false, ignored: true, reason: 'Valid phone number is required' });
     }
 
     const leadName = String(rawName || '').trim() || `WhatsApp ${cleanPhone.slice(-4)}`;
     const cleanMsg = String(messageText || 'WhatsApp Inquiry').trim();
+    const leadSource = String(body.source || 'WhatsApp (Wababa)').trim();
 
     // Check if lead with this phone already exists
     const phoneSuffix = cleanPhone.slice(-10);
@@ -1211,13 +1254,18 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
     if (existing) {
       existing.followUpHistory.push({
         outcome: existing.latestOutcome || 'Pending',
-        callerName: 'WhatsApp Auto-Sync',
+        callerName: 'Wababa WhatsApp Sync',
         nextFollowUpDate: existing.latestNextFollowUpDate || '',
         note: `💬 WhatsApp Msg: ${cleanMsg}`,
         createdAt: new Date()
       });
       await existing.save();
-      return res.json({ success: true, action: 'updated', id: existing._id.toString() });
+      return res.json({
+        success: true,
+        action: 'updated',
+        leadType: existing.leadType || 'whatsapp',
+        id: existing._id.toString()
+      });
     }
 
     const activeWs = await Workshop.findOne({ isCompleted: { $ne: true } }).sort({ createdAt: -1 }).lean();
@@ -1225,39 +1273,44 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
     const newLead = new Registration({
       name: leadName,
       phone: cleanPhone,
-      city: String(body.city || '').trim(),
-      profession: 'WhatsApp Prospect',
+      email: String(extraEmail || '').trim(),
+      city: String(extraCity || '').trim(),
+      profession: String(extraProfession || 'WhatsApp Prospect').trim(),
       whyJoin: cleanMsg,
       interestArea: 'WhatsApp Inquiry',
-      source: 'WhatsApp',
+      source: leadSource,
+      tag: String(extraTag || '').trim(),
       workshopId: activeWs ? activeWs._id.toString() : '',
       workshopDate: activeWs ? activeWs.date : '',
-      leadType: 'original',
+      leadType: 'whatsapp',
       latestOutcome: 'Pending',
-      latestCallerName: 'WhatsApp Auto-Sync',
+      latestCallerName: 'Wababa WhatsApp Sync',
       followUpHistory: [{
         outcome: 'Pending',
-        callerName: 'WhatsApp Auto-Sync',
+        callerName: 'Wababa WhatsApp Sync',
         nextFollowUpDate: '',
-        note: `💬 Auto-captured from WhatsApp: ${cleanMsg}`,
+        note: `💬 Auto-captured from ${leadSource}: ${cleanMsg}`,
         createdAt: new Date()
       }],
       createdAt: new Date()
     });
 
     await newLead.save();
-    console.log('💬 New WhatsApp Lead auto-added to Original Leads:', newLead.name, newLead.phone);
+    console.log('💬 New WhatsApp Lead auto-added to WhatsApp Leads:', newLead.name, newLead.phone);
 
-    return res.json({
+    return res.status(201).json({
       success: true,
       action: 'created',
+      leadType: 'whatsapp',
       data: { ...newLead.toObject(), id: newLead._id.toString() }
     });
   } catch (error) {
     console.error('Error in WhatsApp webhook:', error);
     return res.status(500).json({ success: false, error: 'Webhook error' });
   }
-});
+};
+
+app.post(['/api/webhooks/whatsapp', '/api/leads/whatsapp'], handleIncomingWhatsAppLead);
 
 // Serve static client assets if built
 const clientDistPath = path.join(__dirname, '..', 'client', 'dist');

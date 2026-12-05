@@ -166,8 +166,8 @@ export default function FollowupDashboard({
     profession: '',
     tag: '',
     interestArea: 'Personal Brand',
-    source: activeCategory === 'coldcall' ? 'Cold Call Manual' : activeCategory === 'original' ? 'WhatsApp' : 'Manual Entry',
-    leadType: activeCategory === 'coldcall' ? 'coldcall' : activeCategory === 'future' ? 'future' : activeCategory === 'other' ? 'other' : 'original',
+    source: activeCategory === 'coldcall' ? 'Cold Call Manual' : activeCategory === 'whatsapp' ? 'WhatsApp (Wababa)' : activeCategory === 'original' ? 'Website' : 'Manual Entry',
+    leadType: activeCategory === 'coldcall' ? 'coldcall' : activeCategory === 'whatsapp' ? 'whatsapp' : activeCategory === 'future' ? 'future' : activeCategory === 'other' ? 'other' : 'original',
     callerName: activeCaller || localStorage.getItem('crm_active_caller') || 'Vivek',
     outcome: 'Call Again',
     assignedAdmin: 'Vivek',
@@ -296,7 +296,7 @@ export default function FollowupDashboard({
         body: JSON.stringify({
           ...leadForm,
           workshopId: selectedWorkshopId && selectedWorkshopId !== 'all' ? selectedWorkshopId : (leadForm.workshopId || ''),
-          leadType: activeCategory === 'coldcall' ? 'coldcall' : activeCategory === 'future' ? 'future' : (leadForm.source === 'WhatsApp' || leadForm.source === 'Website') ? 'original' : (activeCategory === 'original' ? 'original' : 'other')
+          leadType: activeCategory === 'coldcall' ? 'coldcall' : activeCategory === 'future' ? 'future' : leadForm.source.toLowerCase().includes('whatsapp') ? 'whatsapp' : leadForm.source.toLowerCase().includes('website') ? 'original' : (activeCategory === 'whatsapp' ? 'whatsapp' : activeCategory === 'original' ? 'original' : 'other')
         })
       });
       const data = await res.json();
@@ -330,10 +330,11 @@ export default function FollowupDashboard({
     }
   };
 
-  // Generic Move Lead between categories (e.g. to Future, Original, Other)
+  // Generic Move Lead between categories (e.g. to Future, Original, WhatsApp, Other)
   const handleMoveLead = async (lead, targetType, customLabel) => {
     const labelMap = {
       original: 'Original Leads',
+      whatsapp: 'WhatsApp Leads',
       other: 'Other Leads',
       future: 'Future Leads',
       coldcall: 'Cold Call Leads'
@@ -425,13 +426,14 @@ export default function FollowupDashboard({
       return leadCounts;
     }
     const original = enrichedRegistrations.filter(r => r.leadType === 'original' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
+    const whatsapp = enrichedRegistrations.filter(r => r.leadType === 'whatsapp' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
     const other = enrichedRegistrations.filter(r => r.leadType === 'other' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
     const future = enrichedRegistrations.filter(r => r.leadType === 'future' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
     const coldcall = enrichedRegistrations.filter(r => r.leadType === 'coldcall' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
     const confirmed = enrichedRegistrations.filter(r => r.leadType === 'confirmed').length;
     const admincall = enrichedRegistrations.filter(r => r.latestOutcome === 'Admin Call').length;
     const notinterested = enrichedRegistrations.filter(r => r.latestOutcome === 'Not Interested').length;
-    return { original, other, future, coldcall, confirmed, admincall, notinterested, total: enrichedRegistrations.length };
+    return { original, whatsapp, other, future, coldcall, confirmed, admincall, notinterested, total: enrichedRegistrations.length };
   }, [enrichedRegistrations, leadCounts]);
 
   // Unique tags for coldcall leads
@@ -478,6 +480,8 @@ export default function FollowupDashboard({
         if (r.latestOutcome !== 'Not Interested') return false;
       } else if (activeCategory === 'original') {
         if (r.leadType !== 'original' || r.latestOutcome === 'Admin Call' || r.latestOutcome === 'Not Interested') return false;
+      } else if (activeCategory === 'whatsapp') {
+        if (r.leadType !== 'whatsapp' || r.latestOutcome === 'Admin Call' || r.latestOutcome === 'Not Interested') return false;
       } else if (activeCategory === 'other') {
         if (r.leadType !== 'other' || r.latestOutcome === 'Admin Call' || r.latestOutcome === 'Not Interested') return false;
       } else if (activeCategory === 'future') {
@@ -539,6 +543,8 @@ export default function FollowupDashboard({
       list = enrichedRegistrations.filter(r => r.latestOutcome === 'Not Interested');
     } else if (activeCategory === 'original') {
       list = enrichedRegistrations.filter(r => r.leadType === 'original' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested');
+    } else if (activeCategory === 'whatsapp') {
+      list = enrichedRegistrations.filter(r => r.leadType === 'whatsapp' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested');
     } else if (activeCategory === 'other') {
       list = enrichedRegistrations.filter(r => r.leadType === 'other' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested');
     } else if (activeCategory === 'future') {
@@ -726,6 +732,23 @@ export default function FollowupDashboard({
           </button>
 
           <button
+            onClick={() => handleCategorySwitch('whatsapp')}
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg font-black text-xs sm:text-sm transition-all cursor-pointer ${
+              activeCategory === 'whatsapp'
+                ? 'bg-green-600 text-white shadow-md'
+                : 'text-green-700 hover:text-green-900 hover:bg-green-50'
+            }`}
+          >
+            <MessageCircle size={16} />
+            <span>WhatsApp Leads</span>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+              activeCategory === 'whatsapp' ? 'bg-white/20 text-white' : 'bg-green-100 text-green-800'
+            }`}>
+              {categoryCounts.whatsapp || 0}
+            </span>
+          </button>
+
+          <button
             onClick={() => handleCategorySwitch('other')}
             className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg font-black text-xs sm:text-sm transition-all cursor-pointer ${
               activeCategory === 'other'
@@ -831,7 +854,8 @@ export default function FollowupDashboard({
 
         {/* Category Header Label */}
         <div className="hidden lg:flex items-center gap-2 text-xs font-extrabold text-gray-500 uppercase tracking-wider pr-2">
-          {activeCategory === 'original' && '📥 Website & WhatsApp Inbound Leads'}
+          {activeCategory === 'original' && '📥 Website Inbound Leads'}
+          {activeCategory === 'whatsapp' && '💬 WhatsApp Leads (Wababa.in & External Auto-Sync)'}
           {activeCategory === 'other' && '🗂️ Other & Manual Entry Leads'}
           {activeCategory === 'future' && '🔮 Future Leads (Not Needed Right Now · Follow Up Later)'}
           {activeCategory === 'coldcall' && '📞 Outbound Calling Database & Bulk Leads'}
@@ -846,7 +870,7 @@ export default function FollowupDashboard({
         <div className="bg-white rounded-xl p-4 border border-blue-200 shadow-sm flex flex-col justify-center">
           <div className="text-2xl sm:text-3xl font-black text-slate-800">{categoryStats.total.toLocaleString()}</div>
           <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mt-1">
-            {activeCategory === 'coldcall' ? 'Total Cold Leads' : activeCategory === 'other' ? 'Total Other Leads' : activeCategory === 'future' ? 'Total Future Leads' : activeCategory === 'confirmed' ? 'Confirmed Students' : activeCategory === 'admincall' ? 'Admin Calls Queue' : activeCategory === 'notinterested' ? 'Total Not Interested' : 'Total Original'}
+            {activeCategory === 'coldcall' ? 'Total Cold Leads' : activeCategory === 'whatsapp' ? 'Total WhatsApp Leads' : activeCategory === 'other' ? 'Total Other Leads' : activeCategory === 'future' ? 'Total Future Leads' : activeCategory === 'confirmed' ? 'Confirmed Students' : activeCategory === 'admincall' ? 'Admin Calls Queue' : activeCategory === 'notinterested' ? 'Total Not Interested' : 'Total Original'}
           </div>
         </div>
         <div className="bg-green-50 rounded-xl p-4 border border-green-300 shadow-sm flex flex-col justify-center">
@@ -880,7 +904,7 @@ export default function FollowupDashboard({
           <div className="flex items-center gap-2 text-sm font-bold text-gray-700">
             <span className="flex items-center justify-center w-6 h-6 border border-gray-300 rounded bg-gray-50 text-xs">⛶</span>
             <span>
-              {activeCategory === 'coldcall' ? 'Cold Call Tele-calling' : activeCategory === 'other' ? 'Other & Manual Leads' : activeCategory === 'future' ? 'Future Leads Pipeline' : activeCategory === 'confirmed' ? 'Confirmed Enrollments' : activeCategory === 'admincall' ? 'Admin Priority Calling Queue' : activeCategory === 'notinterested' ? 'Not Interested Leads' : 'Website & WhatsApp Leads (Original)'}
+              {activeCategory === 'coldcall' ? 'Cold Call Tele-calling' : activeCategory === 'whatsapp' ? 'WhatsApp Leads (Wababa.in Auto-Sync)' : activeCategory === 'other' ? 'Other & Manual Leads' : activeCategory === 'future' ? 'Future Leads Pipeline' : activeCategory === 'confirmed' ? 'Confirmed Enrollments' : activeCategory === 'admincall' ? 'Admin Priority Calling Queue' : activeCategory === 'notinterested' ? 'Not Interested Leads' : 'Website Leads (Original)'}
             </span>
             <span className="text-xs text-gray-400 font-normal">
               ({filteredLeads.length.toLocaleString()} leads matching filters)
@@ -888,14 +912,14 @@ export default function FollowupDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            {/* WHATSAPP AUTO-SYNC BUTTON (On Original Leads) */}
-            {activeCategory === 'original' && (
+            {/* WHATSAPP AUTO-SYNC BUTTON (On WhatsApp & Original Leads) */}
+            {(activeCategory === 'whatsapp' || activeCategory === 'original') && (
               <button
                 onClick={() => setIsWhatsAppModalOpen(true)}
                 className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-md cursor-pointer"
               >
                 <MessageCircle size={16} />
-                <span>WhatsApp Auto-Sync</span>
+                <span>WhatsApp Endpoint & Sync</span>
               </button>
             )}
 
@@ -1657,7 +1681,7 @@ export default function FollowupDashboard({
                     onChange={e => setLeadForm({ ...leadForm, source: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
                   >
-                    <option value="WhatsApp">WhatsApp (Original Leads)</option>
+                    <option value="WhatsApp (Wababa)">WhatsApp (WhatsApp Leads)</option>
                     <option value="Website">Website (Original Leads)</option>
                     <option value="Manual Entry">Manual Entry (Other Leads)</option>
                     <option value="Meta / Instagram">Meta / Instagram (Other Leads)</option>
@@ -1956,7 +1980,7 @@ export default function FollowupDashboard({
             <div className="p-6 overflow-y-auto space-y-5 text-sm">
               <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
                 <div className="text-xs font-black uppercase tracking-wider text-emerald-800">
-                  1. Webhook URL (Wababa / Meta / Pabbly ma paste karo)
+                  1. Receiving Endpoint URL (Wababa.in / External Software)
                 </div>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 text-xs bg-white px-3 py-2 rounded-lg border border-emerald-200 text-gray-800 font-mono break-all">
@@ -1973,11 +1997,19 @@ export default function FollowupDashboard({
                     <Copy size={13} /> Copy
                   </button>
                 </div>
-                <div className="text-[11px] text-emerald-900">
-                  Verify Token (Meta Cloud API): <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">banaviaebrand_wa_2026</code>
+                <div className="text-[11px] text-emerald-900 space-y-1">
+                  <div>
+                    <strong>Auth Header:</strong> <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">Authorization: Bearer banaviaebrand_wa_2026</code>
+                  </div>
+                  <div>
+                    <strong>OR URL Token:</strong> <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">?token=banaviaebrand_wa_2026</code>
+                  </div>
+                  <div>
+                    <strong>JSON Format:</strong> <code className="bg-white px-1.5 py-0.5 rounded font-mono">{`{"name":"Rahul","phone":"9876543210","message":"Workshop inquiry"}`}</code>
+                  </div>
                 </div>
                 <p className="text-[11px] text-emerald-800 leading-relaxed">
-                  Jeva j koi WhatsApp par message karse, te automatic <strong>Original Leads</strong> ma add thai jase! (Note: Live server deploy hoy tyare public domain URL vaparvo.)
+                  Wababa.in ya koi bhi external software se POST request aate hi lead automatic <strong>WhatsApp Leads</strong> tab me add ho jayegi!
                 </p>
               </div>
 
@@ -1994,7 +2026,7 @@ export default function FollowupDashboard({
                     });
                     const data = await res.json();
                     if (res.ok && data.success) {
-                      showToast(`💬 WhatsApp Lead ${data.action === 'updated' ? 'updated' : 'added to Original Leads'}!`);
+                      showToast(`💬 WhatsApp Lead ${data.action === 'updated' ? 'updated' : 'added to WhatsApp Leads'}!`);
                       setWaTestForm({ name: '', phone: '', message: 'Hi, I want details about the 26th December workshop' });
                       setIsWhatsAppModalOpen(false);
                       fetchRegistrations();
