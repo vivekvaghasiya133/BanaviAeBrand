@@ -1,7 +1,12 @@
 import React from 'react';
 import { Check } from 'lucide-react';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function PricingSection() {
+  const { primaryWorkshop } = useWorkshops();
+  const totalSeats = primaryWorkshop?.maxSlots || 26;
+  const bookedSeats = primaryWorkshop?.slotsBooked || 0;
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
   const inclusions = [
     "Full-day practical experience",
     "Live Social Media learning",
@@ -28,8 +33,8 @@ export default function PricingSection() {
               <span className="inline-block px-4 py-1 bg-[#3B82F6]/10 border border-[#3B82F6] text-[#3B82F6] rounded-full text-sm font-bold tracking-widest uppercase">
                 2026 LAST BATCH
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-full text-xs font-black uppercase tracking-wider animate-pulse shadow-[0_0_12px_rgba(245,158,11,0.3)]">
-                🔥 Only 16 Seats Left (10 Booked)
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-full text-xs font-black uppercase tracking-wider animate-pulse shadow-[0_0_12px_rgba(16,185,129,0.3)]">
+                {bookedSeats === 0 ? `🔥 All ${totalSeats} Seats Available` : `🔥 ${seatsLeft} Seats Left (${bookedSeats} Booked)`}
               </span>
             </div>
             <h2 className="text-5xl md:text-7xl font-black text-white tracking-tighter mb-4">
@@ -69,11 +74,13 @@ export default function PricingSection() {
               }}
               className="px-10 py-5 bg-[#3B82F6] text-black text-lg md:text-xl font-black rounded-xl hover:bg-[#2563EB] transition-colors uppercase tracking-wider w-full md:w-auto shadow-[0_0_30px_rgba(59,130,246,0.3)] hover:scale-105 duration-300 cursor-pointer"
             >
-              BOOK YOUR SLOT — 26TH DEC (16 SEATS LEFT)
+              BOOK YOUR SLOT — 26TH DEC ({bookedSeats === 0 ? 'ALL SEATS AVAILABLE' : `${seatsLeft} SEATS LEFT`})
             </button>
-            <p className="text-amber-400 mt-4 text-sm font-bold uppercase tracking-widest flex items-center justify-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-              Hurry! 10 seats already booked. Only 16 seats left for 26th December batch.
+            <p className="text-emerald-400 mt-4 text-sm font-bold uppercase tracking-widest flex items-center justify-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+              {bookedSeats === 0
+                ? `Registrations Open! All ${totalSeats} seats available for 26th December 2026 batch.`
+                : `Hurry! ${bookedSeats} seats booked. Only ${seatsLeft} seats left for 26th December 2026 batch.`}
             </p>
           </div>
         </div>

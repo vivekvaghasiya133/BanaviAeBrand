@@ -1,9 +1,18 @@
 [
   {
-    "id": "ws_1",
+    "id": "6b03e815e76e0a07594b1038",
     "date": "26th December 2026",
-    "location": "Surat, Gujarat",
+    "location": "Surat",
     "maxSlots": 26,
-    "createdAt": "2026-11-23T07:15:00.000Z"
+    "isCompleted": false,
+    "createdAt": "2026-11-23T07:15:33.299Z"
+  },
+  {
+    "id": "6aae58890c55c17e4be544a3",
+    "date": "4th October 2025",
+    "location": "Surat",
+    "maxSlots": 30,
+    "isCompleted": true,
+    "createdAt": "2026-09-19T09:40:25.494Z"
   }
 ]

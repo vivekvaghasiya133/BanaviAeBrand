@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Search, Download, Trash2, Calendar, MapPin, Hash, Plus, PhoneCall, Award, CheckCircle2, Crown, User, RefreshCw, LogOut, Key, ShieldCheck, Check, Shield, Lock, Eye, EyeOff, UserX } from 'lucide-react';
+import { Users, Search, Download, Trash2, Calendar, MapPin, Hash, Plus, PhoneCall, Award, CheckCircle2, Crown, User, RefreshCw, LogOut, Key, ShieldCheck, Check, Shield, Lock, Eye, EyeOff, UserX, Clock, Layers } from 'lucide-react';
 import { API_URL } from '../config';
 import FollowupDashboard from './FollowupDashboard';
 import UserManagement from './UserManagement';
 
 export default function AdminPanel() {
-  const [activeTab, setActiveTab] = useState('original'); // 'original' | 'coldcall' | 'confirmed' | 'admincall' | 'notinterested' | 'workshops' | 'users'
+  const [activeTab, setActiveTab] = useState('original'); // 'original' | 'other' | 'future' | 'coldcall' | 'confirmed' | 'admincall' | 'notinterested' | 'workshops' | 'users'
 
   // Persistent Login & User Profile Session
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
@@ -34,11 +34,13 @@ export default function AdminPanel() {
   // Registrations state
   const [registrations, setRegistrations] = useState([]);
   const [loadingRegs, setLoadingRegs] = useState(true);
-  const [leadCounts, setLeadCounts] = useState({ original: 0, coldcall: 0, confirmed: 0, admincall: 0, notinterested: 0, total: 0 });
+  const [leadCounts, setLeadCounts] = useState({ original: 0, other: 0, future: 0, coldcall: 0, confirmed: 0, admincall: 0, notinterested: 0, total: 0 });
+  const [recentActivities, setRecentActivities] = useState([]);
 
   // Workshops state
   const [workshops, setWorkshops] = useState([]);
   const [loadingWorkshops, setLoadingWorkshops] = useState(true);
+  const [expandedWorkshopId, setExpandedWorkshopId] = useState(null);
   const [newWorkshop, setNewWorkshop] = useState({ date: '', location: '', maxSlots: 26 });
 
   // Login inputs
@@ -50,11 +52,16 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      fetchRegistrations();
       fetchWorkshops();
       fetchUsers();
     }
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (isAuthenticated && ['original', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(activeTab)) {
+      fetchRegistrations(activeTab);
+    }
+  }, [isAuthenticated, activeTab]);
 
   const fetchUsers = async () => {
     try {
@@ -68,22 +75,42 @@ export default function AdminPanel() {
     }
   };
 
-  const fetchRegistrations = async () => {
+  const fetchRegistrations = async (tabOverride) => {
+    const targetTab = typeof tabOverride === 'string' ? tabOverride : activeTab;
+    const isLeadTab = ['original', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(targetTab);
+    setLoadingRegs(true);
     try {
-      const [regsRes, countsRes] = await Promise.all([
-        fetch(`${API_URL}/api/admin/registrations`),
-        fetch(`${API_URL}/api/admin/lead-counts`)
-      ]);
+      const requests = [
+        isLeadTab
+          ? fetch(`${API_URL}/api/admin/registrations?leadType=${targetTab}`)
+          : Promise.resolve(null),
+        fetch(`${API_URL}/api/admin/lead-counts`),
+        fetch(`${API_URL}/api/admin/recent-activities?limit=40`)
+      ];
 
-      const regsData = await regsRes.json();
-      if (regsData.success) {
-        setRegistrations(regsData.data);
+      const [regsRes, countsRes, activitiesRes] = await Promise.all(requests);
+
+      if (regsRes) {
+        const regsData = await regsRes.json();
+        if (regsData.success) {
+          setRegistrations(regsData.data);
+        }
       }
 
       const countsData = await countsRes.json();
       if (countsData.success && countsData.counts) {
         setLeadCounts(countsData.counts);
       }
+
+      if (activitiesRes) {
+        const actData = await activitiesRes.json();
+        if (actData.success && actData.activities) {
+          setRecentActivities(actData.activities);
+        }
+      }
+
+      // Refresh workshops count silently when leads change
+      fetchWorkshops();
     } catch (err) {
       console.error('Error fetching admin data:', err);
     } finally {
@@ -93,7 +120,7 @@ export default function AdminPanel() {
 
   const fetchWorkshops = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/workshops?_t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${API_URL}/api/workshops?includeCompleted=true&includeConfirmed=true&_t=${Date.now()}`, { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
         setWorkshops(data.data);
@@ -103,6 +130,17 @@ export default function AdminPanel() {
     } finally {
       setLoadingWorkshops(false);
     }
+  };
+
+  const handleToggleWorkshopStatus = async (ws) => {
+    try {
+      const res = await fetch(`${API_URL}/api/admin/workshops/${ws.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isCompleted: !ws.isCompleted })
+      });
+      if (res.ok) fetchWorkshops();
+    } catch (err) { console.error(err); }
   };
 
   const handleCreateWorkshop = async (e) => {
@@ -361,7 +399,7 @@ export default function AdminPanel() {
           
           {/* Main 6 Switcher Buttons */}
           <div className="flex flex-wrap items-center bg-[#101018] p-1.5 rounded-2xl border border-white/10 gap-1.5 shadow-xl w-full xl:w-auto">
-            {/* 1. ORIGINAL LEADS BUTTON */}
+            {/* 1. ORIGINAL LEADS BUTTON (Website & WhatsApp) */}
             <button 
               onClick={() => setActiveTab('original')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
@@ -376,6 +414,42 @@ export default function AdminPanel() {
                 activeTab === 'original' ? 'bg-white/20 text-white' : 'bg-white/10 text-white/70'
               }`}>
                 {leadCounts.original}
+              </span>
+            </button>
+
+            {/* 1.5 OTHER LEADS BUTTON (Manual / Other) */}
+            <button 
+              onClick={() => setActiveTab('other')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
+                activeTab === 'other' 
+                  ? 'bg-cyan-600 text-white shadow-[0_0_20px_rgba(8,145,178,0.4)]' 
+                  : 'text-cyan-300/80 hover:text-cyan-200 hover:bg-cyan-500/10 border border-cyan-500/20'
+              }`}
+            >
+              <Layers size={16} /> 
+              <span>Other Leads</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                activeTab === 'other' ? 'bg-white/20 text-white' : 'bg-cyan-500/20 text-cyan-300'
+              }`}>
+                {leadCounts.other || 0}
+              </span>
+            </button>
+
+            {/* 1.8 FUTURE LEADS BUTTON */}
+            <button 
+              onClick={() => setActiveTab('future')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all cursor-pointer ${
+                activeTab === 'future' 
+                  ? 'bg-indigo-600 text-white shadow-[0_0_20px_rgba(99,102,241,0.45)]' 
+                  : 'text-indigo-300/80 hover:text-indigo-200 hover:bg-indigo-500/10 border border-indigo-500/20'
+              }`}
+            >
+              <Clock size={16} /> 
+              <span>Future Leads</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                activeTab === 'future' ? 'bg-white/20 text-white' : 'bg-indigo-500/20 text-indigo-300'
+              }`}>
+                {leadCounts.future || 0}
               </span>
             </button>
 
@@ -541,10 +615,13 @@ export default function AdminPanel() {
         )}
 
         {/* ── Tab Views ── */}
-        {(activeTab === 'original' || activeTab === 'coldcall' || activeTab === 'confirmed' || activeTab === 'admincall') && (
+        {(activeTab === 'original' || activeTab === 'other' || activeTab === 'future' || activeTab === 'coldcall' || activeTab === 'confirmed' || activeTab === 'admincall' || activeTab === 'notinterested') && (
           <FollowupDashboard 
             registrations={registrations} 
-            fetchRegistrations={fetchRegistrations} 
+            loadingRegs={loadingRegs}
+            leadCounts={leadCounts}
+            serverRecentActivities={recentActivities}
+            fetchRegistrations={() => fetchRegistrations(activeTab)} 
             activeCategory={activeTab} 
             setActiveCategory={setActiveTab}
             workshops={workshops}
@@ -624,32 +701,90 @@ export default function AdminPanel() {
                   No workshops created yet. Use the form on the left to add your first batch!
                 </div>
               ) : (
-                workshops.map(ws => (
-                  <div key={ws.id} className="bg-[#101018] rounded-2xl p-5 border border-white/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:border-white/20 transition-all shadow-lg">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <h4 className="text-xl font-bold text-white">{ws.date}</h4>
-                        {ws.isFull && <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-red-500/20 text-red-400 border border-red-500/30">Sold Out</span>}
+                workshops.map(ws => {
+                  const isExpanded = expandedWorkshopId === ws.id;
+                  const members = ws.confirmedLeads || [];
+                  return (
+                    <div key={ws.id} className="bg-[#101018] rounded-2xl p-5 border border-white/10 hover:border-white/20 transition-all shadow-lg space-y-4">
+                      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <h4 className="text-xl font-bold text-white">{ws.date}</h4>
+                            {ws.isCompleted ? (
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/10 text-white/70 border border-white/15">
+                                Past / Completed Batch
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                                Active Upcoming Batch
+                              </span>
+                            )}
+                            {ws.isFull && <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-red-500/20 text-red-400 border border-red-500/30">Sold Out</span>}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-4 text-sm text-white/50">
+                            <span className="flex items-center gap-1"><MapPin size={14} className="text-[#3B82F6]" /> {ws.location}</span>
+                            <span className="flex items-center gap-1 text-emerald-400 font-semibold"><Users size={14} /> {ws.slotsBooked} / {ws.maxSlots} Confirmed Booked</span>
+                          </div>
+                        </div>
+                        
+                        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                          <div className="flex-1 md:w-28 h-2.5 bg-black rounded-full overflow-hidden border border-white/5">
+                            <div 
+                              className="h-full bg-[#3B82F6] transition-all" 
+                              style={{ width: `${Math.min(100, (ws.slotsBooked / ws.maxSlots) * 100)}%`, background: ws.isFull ? '#ef4444' : '#3B82F6' }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedWorkshopId(isExpanded ? null : ws.id)}
+                            className="px-3 py-1.5 rounded-lg bg-[#3B82F6]/15 text-[#3B82F6] border border-[#3B82F6]/30 hover:bg-[#3B82F6]/25 text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            {isExpanded ? 'Hide Members' : `View Members (${members.length})`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleWorkshopStatus(ws)}
+                            className="px-3 py-1.5 rounded-lg bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 text-xs font-semibold cursor-pointer transition-colors"
+                          >
+                            {ws.isCompleted ? 'Make Active' : 'Mark Completed'}
+                          </button>
+                          <button onClick={() => handleDeleteWorkshop(ws.id)} className="p-2 text-white/40 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer">
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-4 text-sm text-white/50">
-                        <span className="flex items-center gap-1"><MapPin size={14} className="text-[#3B82F6]" /> {ws.location}</span>
-                        <span className="flex items-center gap-1"><Users size={14} /> {ws.slotsBooked} / {ws.maxSlots} Booked</span>
-                      </div>
+
+                      {isExpanded && (
+                        <div className="pt-4 border-t border-white/10">
+                          <div className="text-xs font-bold uppercase tracking-wider text-white/50 mb-3">
+                            Confirmed Participants in {ws.date} ({members.length})
+                          </div>
+                          {members.length === 0 ? (
+                            <div className="text-xs text-white/40 py-4 text-center bg-black/40 rounded-xl border border-white/5">
+                              No confirmed members added to this batch yet. Confirm any lead from the CRM and select "{ws.date}" to add them here.
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                              {members.map((m, idx) => (
+                                <div key={m.id} className="p-3 rounded-xl bg-black/50 border border-white/10 flex items-center justify-between gap-2">
+                                  <div>
+                                    <div className="text-sm font-bold text-white flex items-center gap-2">
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono">#{idx + 1}</span>
+                                      <span>{m.name}</span>
+                                    </div>
+                                    <div className="text-xs text-[#3B82F6] font-mono mt-0.5">{m.phone}</div>
+                                    {m.confirmedNote && <div className="text-[11px] text-white/50 mt-0.5">{m.confirmedNote}</div>}
+                                  </div>
+                                  <span className="text-[10px] text-white/40 font-semibold">{m.latestCallerName}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    
-                    <div className="flex items-center gap-4 w-full md:w-auto">
-                      <div className="flex-1 md:w-32 h-2.5 bg-black rounded-full overflow-hidden border border-white/5">
-                        <div 
-                          className="h-full bg-[#3B82F6] transition-all" 
-                          style={{ width: `${Math.min(100, (ws.slotsBooked / ws.maxSlots) * 100)}%`, background: ws.isFull ? '#ef4444' : '#3B82F6' }}
-                        />
-                      </div>
-                      <button onClick={() => handleDeleteWorkshop(ws.id)} className="p-2 text-white/40 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer">
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

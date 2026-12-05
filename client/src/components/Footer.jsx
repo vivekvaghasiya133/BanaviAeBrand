@@ -1,7 +1,12 @@
 import React from 'react';
 import { Mail, Phone, MapPin, ArrowUpRight } from 'lucide-react';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function Footer({ onOpenOnboarding }) {
+  const { primaryWorkshop } = useWorkshops();
+  const totalSeats = primaryWorkshop?.maxSlots || 26;
+  const bookedSeats = primaryWorkshop?.slotsBooked || 0;
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
   return (
     <footer id="footer" className="bg-[#050507] border-t border-white/[0.08] relative overflow-hidden text-white">
       {/* Animated comet streaks in footer */}
@@ -234,12 +239,12 @@ export default function Footer({ onOpenOnboarding }) {
             </h4>
             <div className="space-y-3 text-xs text-white/70">
               <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/5 space-y-2">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-black uppercase tracking-wider">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
-                  16 Seats Left (10 Booked)
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-black uppercase tracking-wider">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                  {bookedSeats === 0 ? `All ${totalSeats} Seats Available` : `${seatsLeft} Seats Left (${bookedSeats} Booked)`}
                 </div>
                 <p className="text-white/60 leading-relaxed text-[11px]">
-                  26th December Batch (2026 Last Batch): 26 seats total (10 booked, 16 seats open on a first-come, first-served basis).
+                  26th December Batch (2026 Last Batch): {totalSeats} seats total ({bookedSeats} booked, {seatsLeft} seats open on a first-come, first-served basis).
                 </p>
               </div>
 

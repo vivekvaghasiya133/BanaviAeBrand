@@ -1,74 +1,101 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export default function CustomCursor() {
-  const [pos, setPos] = useState({ x: -100, y: -100 });
-  const [label, setLabel] = useState('');
-  const [isHovering, setIsHovering] = useState(false);
+  const outerRef = useRef(null);
+  const dotRef = useRef(null);
+  const posRef = useRef({ x: -100, y: -100 });
+  const rafRef = useRef(null);
+  const hoverRef = useRef({ isHovering: false, label: '' });
+
+  const [hoverState, setHoverState] = useState({ isHovering: false, label: '' });
 
   useEffect(() => {
-    const handleMouseMove = (e) => {
-      setPos({ x: e.clientX, y: e.clientY });
+    // Skip custom cursor on touch devices or admin portal for maximum responsiveness
+    if (window.matchMedia('(pointer: coarse)').matches || window.location.pathname === '/admin') {
+      return;
+    }
 
-      // Check if cursor target or ancestor has data-cursor-label or is a link/button
-      const target = e.target.closest('[data-cursor-label], a, button, [role="button"]');
-      if (target) {
-        setIsHovering(true);
-        const customLabel = target.getAttribute('data-cursor-label');
-        if (customLabel) {
-          setLabel(customLabel);
-        } else if (target.tagName.toLowerCase() === 'a') {
-          setLabel('Visit');
-        } else if (target.tagName.toLowerCase() === 'button') {
-          setLabel('Select');
-        } else {
-          setLabel('');
-        }
-      } else {
-        setIsHovering(false);
-        setLabel('');
+    const updateDOM = () => {
+      rafRef.current = null;
+      const { x, y } = posRef.current;
+      const scale = hoverRef.current.isHovering ? 1.5 : 1;
+      if (outerRef.current) {
+        outerRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${scale})`;
+      }
+      if (dotRef.current) {
+        dotRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
       }
     };
 
-    window.addEventListener('mousemove', handleMouseMove);
-    return () => window.removeEventListener('mousemove', handleMouseMove);
+    const handleMouseMove = (e) => {
+      posRef.current.x = e.clientX;
+      posRef.current.y = e.clientY;
+      if (!rafRef.current) {
+        rafRef.current = requestAnimationFrame(updateDOM);
+      }
+
+      const target = e.target?.closest?.('[data-cursor-label], a, button, [role="button"]');
+      let nextHover = false;
+      let nextLabel = '';
+      if (target) {
+        nextHover = true;
+        const customLabel = target.getAttribute('data-cursor-label');
+        if (customLabel) {
+          nextLabel = customLabel;
+        } else if (target.tagName.toLowerCase() === 'a') {
+          nextLabel = 'Visit';
+        } else if (target.tagName.toLowerCase() === 'button') {
+          nextLabel = 'Select';
+        }
+      }
+
+      if (hoverRef.current.isHovering !== nextHover || hoverRef.current.label !== nextLabel) {
+        hoverRef.current = { isHovering: nextHover, label: nextLabel };
+        setHoverState({ isHovering: nextHover, label: nextLabel });
+      }
+    };
+
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
   }, []);
+
+  if (typeof window !== 'undefined' && window.location.pathname === '/admin') {
+    return null;
+  }
 
   return (
     <>
-      {/* Outer follow circle */}
       <div
-        className="fixed pointer-events-none z-[9999] transition-transform duration-75 ease-out hidden md:flex items-center justify-center"
-        style={{
-          left: `${pos.x}px`,
-          top: `${pos.y}px`,
-          transform: `translate(-50%, -50%) scale(${isHovering ? 1.6 : 1})`,
-        }}
+        ref={outerRef}
+        className="fixed top-0 left-0 pointer-events-none z-[9999] will-change-transform hidden md:flex items-center justify-center"
+        style={{ transform: 'translate3d(-100px, -100px, 0) translate(-50%, -50%)' }}
       >
         <div
-          className={`rounded-full transition-all duration-300 flex items-center justify-center px-2 py-1 ${
-            label
+          className={`rounded-full transition-colors duration-200 flex items-center justify-center px-2 py-1 ${
+            hoverState.label
               ? 'bg-[#3B82F6] text-[#0A0A0F] shadow-[0_0_20px_#3B82F6]'
-              : isHovering
-              ? 'w-10 h-10 border border-[#3B82F6] bg-[#3B82F6]/10 backdrop-blur-sm'
+              : hoverState.isHovering
+              ? 'w-10 h-10 border border-[#3B82F6] bg-[#3B82F6]/10'
               : 'w-4 h-4 rounded-full border border-white/40'
           }`}
         >
-          {label && (
+          {hoverState.label && (
             <span className="text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
-              {label}
+              {hoverState.label}
             </span>
           )}
         </div>
       </div>
 
-      {/* Inner tiny dot */}
       <div
-        className="fixed pointer-events-none z-[9999] w-1.5 h-1.5 bg-[#3B82F6] rounded-full hidden md:block"
+        ref={dotRef}
+        className="fixed top-0 left-0 pointer-events-none z-[9999] w-1.5 h-1.5 bg-[#3B82F6] rounded-full will-change-transform hidden md:block"
         style={{
-          left: `${pos.x}px`,
-          top: `${pos.y}px`,
-          transform: 'translate(-50%, -50%)',
-          opacity: label ? 0 : 1,
+          transform: 'translate3d(-100px, -100px, 0) translate(-50%, -50%)',
+          opacity: hoverState.label ? 0 : 1,
         }}
       />
     </>

@@ -1,17 +1,33 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Award, CheckCircle, X, Calendar, DollarSign, UserCheck, AlertCircle } from 'lucide-react';
 import { API_URL } from '../config';
 
 export default function ConfirmLeadModal({ isOpen, onClose, lead, workshops = [], onSuccess, defaultCaller = 'Admin' }) {
-  if (!isOpen || !lead) return null;
+  const activeWorkshops = workshops.filter(w => !w.isCompleted);
+  const defaultWs = activeWorkshops[0] || workshops[0];
+  const computeDefaultCourse = () => {
+    if (lead?.workshopDate && activeWorkshops.some(w => w.date === lead.workshopDate)) {
+      return `${lead.workshopDate} (${activeWorkshops.find(w => w.date === lead.workshopDate)?.location || 'Surat'})`;
+    }
+    return defaultWs ? `${defaultWs.date} (${defaultWs.location})` : '26th December 2026 (Surat)';
+  };
 
-  const [confirmedCourse, setConfirmedCourse] = useState(
-    lead.workshopDate || (workshops.length > 0 ? workshops[0].date : '26th December 2026 (Surat)')
-  );
+  const [confirmedCourse, setConfirmedCourse] = useState(computeDefaultCourse);
   const [confirmedNote, setConfirmedNote] = useState('');
-  const [callerName, setCallerName] = useState(lead.latestCallerName || defaultCaller);
+  const [callerName, setCallerName] = useState(lead?.latestCallerName || defaultCaller);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen && lead) {
+      setConfirmedCourse(computeDefaultCourse());
+      setConfirmedNote('');
+      setCallerName(lead.latestCallerName || defaultCaller);
+      setError('');
+    }
+  }, [isOpen, lead?.id]);
+
+  if (!isOpen || !lead) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -19,13 +35,15 @@ export default function ConfirmLeadModal({ isOpen, onClose, lead, workshops = []
     setError('');
 
     try {
+      const matchedWs = workshops.find(ws => confirmedCourse.includes(ws.date));
       const res = await fetch(`${API_URL}/api/admin/registrations/${lead.id}/confirm`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           confirmedCourse,
           confirmedNote,
-          callerName
+          callerName,
+          workshopId: matchedWs ? matchedWs.id : undefined
         })
       });
 
@@ -111,11 +129,15 @@ export default function ConfirmLeadModal({ isOpen, onClose, lead, workshops = []
             >
               {workshops.map(ws => (
                 <option key={ws.id} value={`${ws.date} (${ws.location})`}>
-                  {ws.date} — {ws.location} ({ws.slotsBooked}/{ws.maxSlots} Booked)
+                  {ws.date} — {ws.location} ({ws.slotsBooked}/{ws.maxSlots} Booked){ws.isCompleted ? ' [Completed]' : ''}
                 </option>
               ))}
-              <option value="26th December 2026 (Surat)">26th December 2026 (Surat)</option>
-              <option value="4th October 2025 (Surat)">4th October 2025 (Surat) - Completed</option>
+              {workshops.length === 0 && (
+                <>
+                  <option value="26th December 2026 (Surat)">26th December 2026 (Surat)</option>
+                  <option value="4th October 2025 (Surat)">4th October 2025 (Surat) - Completed</option>
+                </>
+              )}
               <option value="Online 1-on-1 Content Mentorship">Online 1-on-1 Content Mentorship</option>
               <option value="Personal Brand Mastery">Personal Brand Mastery</option>
               <option value="Custom Batch / Course">Custom Batch / Course</option>

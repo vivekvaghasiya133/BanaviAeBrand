@@ -4,7 +4,7 @@ import {
   CheckCircle, XCircle, Plus, ChevronDown, ChevronUp, X, RefreshCw, 
   Share2, Users, UserPlus, AlertCircle, Upload, Award, ArrowRightLeft, 
   Tag, ChevronLeft, ChevronRight, CheckCircle2, PhoneCall, Sparkles, Filter,
-  Crown, User, Activity, UserX
+  Crown, User, Activity, UserX, Layers, Copy
 } from 'lucide-react';
 import { API_URL } from '../config';
 import BulkImportModal from './BulkImportModal';
@@ -110,6 +110,9 @@ export const getFollowUpStatus = (dateStr, historyList = [], fallbackCreatedAt =
 
 export default function FollowupDashboard({ 
   registrations = [], 
+  loadingRegs = false,
+  leadCounts = null,
+  serverRecentActivities = null,
   fetchRegistrations, 
   activeCategory = 'original', 
   setActiveCategory,
@@ -126,10 +129,13 @@ export default function FollowupDashboard({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState(null);
 
-  // Modals for Bulk Import & Course Confirmation
+  // Modals for Bulk Import, Course Confirmation & WhatsApp Webhook
   const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [selectedLeadForConfirm, setSelectedLeadForConfirm] = useState(null);
+  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [waTestForm, setWaTestForm] = useState({ name: '', phone: '', message: 'Hi, I want details about the 26th December workshop' });
+  const [waTestSubmitting, setWaTestSubmitting] = useState(false);
 
   // Toast alert
   const [toast, setToast] = useState(null);
@@ -158,8 +164,8 @@ export default function FollowupDashboard({
     profession: '',
     tag: '',
     interestArea: 'Personal Brand',
-    source: activeCategory === 'coldcall' ? 'Cold Call Manual' : 'Manual Entry',
-    leadType: activeCategory === 'coldcall' ? 'coldcall' : 'original',
+    source: activeCategory === 'coldcall' ? 'Cold Call Manual' : activeCategory === 'original' ? 'WhatsApp' : 'Manual Entry',
+    leadType: activeCategory === 'coldcall' ? 'coldcall' : activeCategory === 'future' ? 'future' : activeCategory === 'other' ? 'other' : 'original',
     callerName: activeCaller || localStorage.getItem('crm_active_caller') || 'Vivek',
     outcome: 'Call Again',
     assignedAdmin: 'Vivek',
@@ -188,6 +194,7 @@ export default function FollowupDashboard({
       case 'Call Again': return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
       case 'Pending Lead': return 'bg-purple-500/10 text-purple-600 border-purple-500/20';
       case 'Client Done': return 'bg-green-500/10 text-green-600 border-green-500/20';
+      case 'Future Lead': return 'bg-indigo-500/10 text-indigo-700 border-indigo-500/20';
       case 'Not Interested': return 'bg-red-500/10 text-red-600 border-red-500/20';
       case 'No Answer / Busy': return 'bg-orange-500/10 text-orange-600 border-orange-500/20';
       case 'Admin Call': return 'bg-amber-500/15 text-amber-800 border-amber-500/30';
@@ -286,7 +293,7 @@ export default function FollowupDashboard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...leadForm,
-          leadType: activeCategory === 'coldcall' ? 'coldcall' : 'original'
+          leadType: activeCategory === 'coldcall' ? 'coldcall' : activeCategory === 'future' ? 'future' : (leadForm.source === 'WhatsApp' || leadForm.source === 'Website') ? 'original' : (activeCategory === 'original' ? 'original' : 'other')
         })
       });
       const data = await res.json();
@@ -320,22 +327,29 @@ export default function FollowupDashboard({
     }
   };
 
-  // Move Lead from Cold Call to Original Leads
-  const handleMoveToOriginal = async (lead) => {
-    if (!window.confirm(`Move "${lead.name} (${lead.phone})" from Cold Call to Original Leads?`)) return;
+  // Generic Move Lead between categories (e.g. to Future, Original, Other)
+  const handleMoveLead = async (lead, targetType, customLabel) => {
+    const labelMap = {
+      original: 'Original Leads',
+      other: 'Other Leads',
+      future: 'Future Leads',
+      coldcall: 'Cold Call Leads'
+    };
+    const label = customLabel || labelMap[targetType] || targetType;
+    if (!window.confirm(`Move "${lead.name} (${lead.phone})" to ${label}?`)) return;
     try {
       const res = await fetch(`${API_URL}/api/admin/registrations/${lead.id}/move`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          targetType: 'original',
-          callerName: lead.latestCallerName || 'Ma\'am',
-          note: `Interested client moved from Cold Call to Original Leads`
+          targetType,
+          callerName: activeCaller || lead.latestCallerName || 'Admin',
+          note: `Moved to ${label}`
         })
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        showToast(`✅ "${lead.name}" moved to Original Leads!`);
+        showToast(`✅ "${lead.name}" moved to ${label}!`);
         fetchRegistrations();
       } else {
         alert(data.error || 'Failed to move lead');
@@ -345,6 +359,8 @@ export default function FollowupDashboard({
       alert('Network error moving lead');
     }
   };
+
+  const handleMoveToOriginal = (lead) => handleMoveLead(lead, 'original', 'Original Leads');
 
   // Revert Confirmation
   const handleRevertConfirm = async (lead) => {
@@ -400,15 +416,20 @@ export default function FollowupDashboard({
     });
   }, [registrations]);
 
-  // Overall counts for category tabs
+  // Overall counts for category tabs (prefer fast server counts when provided)
   const categoryCounts = useMemo(() => {
+    if (leadCounts) {
+      return leadCounts;
+    }
     const original = enrichedRegistrations.filter(r => r.leadType === 'original' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
+    const other = enrichedRegistrations.filter(r => r.leadType === 'other' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
+    const future = enrichedRegistrations.filter(r => r.leadType === 'future' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
     const coldcall = enrichedRegistrations.filter(r => r.leadType === 'coldcall' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested').length;
     const confirmed = enrichedRegistrations.filter(r => r.leadType === 'confirmed').length;
     const admincall = enrichedRegistrations.filter(r => r.latestOutcome === 'Admin Call').length;
     const notinterested = enrichedRegistrations.filter(r => r.latestOutcome === 'Not Interested').length;
-    return { original, coldcall, confirmed, admincall, notinterested, total: enrichedRegistrations.length };
-  }, [enrichedRegistrations]);
+    return { original, other, future, coldcall, confirmed, admincall, notinterested, total: enrichedRegistrations.length };
+  }, [enrichedRegistrations, leadCounts]);
 
   // Unique tags for coldcall leads
   const availableTags = useMemo(() => {
@@ -454,6 +475,10 @@ export default function FollowupDashboard({
         if (r.latestOutcome !== 'Not Interested') return false;
       } else if (activeCategory === 'original') {
         if (r.leadType !== 'original' || r.latestOutcome === 'Admin Call' || r.latestOutcome === 'Not Interested') return false;
+      } else if (activeCategory === 'other') {
+        if (r.leadType !== 'other' || r.latestOutcome === 'Admin Call' || r.latestOutcome === 'Not Interested') return false;
+      } else if (activeCategory === 'future') {
+        if (r.leadType !== 'future' || r.latestOutcome === 'Admin Call' || r.latestOutcome === 'Not Interested') return false;
       } else if (activeCategory === 'coldcall') {
         if (r.leadType !== 'coldcall' || r.latestOutcome === 'Admin Call' || r.latestOutcome === 'Not Interested') return false;
       } else if (activeCategory === 'confirmed') {
@@ -500,6 +525,10 @@ export default function FollowupDashboard({
       list = enrichedRegistrations.filter(r => r.latestOutcome === 'Not Interested');
     } else if (activeCategory === 'original') {
       list = enrichedRegistrations.filter(r => r.leadType === 'original' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested');
+    } else if (activeCategory === 'other') {
+      list = enrichedRegistrations.filter(r => r.leadType === 'other' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested');
+    } else if (activeCategory === 'future') {
+      list = enrichedRegistrations.filter(r => r.leadType === 'future' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested');
     } else if (activeCategory === 'coldcall') {
       list = enrichedRegistrations.filter(r => r.leadType === 'coldcall' && r.latestOutcome !== 'Admin Call' && r.latestOutcome !== 'Not Interested');
     } else {
@@ -517,12 +546,18 @@ export default function FollowupDashboard({
     };
   }, [enrichedRegistrations, activeCategory]);
 
-  // Recent staff activities stream across all leads (sorted latest on top)
+  // Recent staff activities stream across all leads (prefer fast server feed)
   const [activityLimit, setActivityLimit] = useState(10);
   const recentActivities = useMemo(() => {
+    if (Array.isArray(serverRecentActivities) && serverRecentActivities.length > 0) {
+      return serverRecentActivities.map(a => ({
+        ...a,
+        createdAt: new Date(a.createdAt)
+      }));
+    }
     const list = [];
     registrations.forEach(reg => {
-      if (Array.isArray(reg.followUpHistory)) {
+      if (Array.isArray(reg.followUpHistory) && reg.followUpHistory.length > 0) {
         reg.followUpHistory.forEach(f => {
           list.push({
             id: f._id || `${reg.id || reg._id}-${f.createdAt || Date.now()}`,
@@ -545,7 +580,7 @@ export default function FollowupDashboard({
     });
     // Sort latest at the very top (descending by timestamp)
     return list.sort((a, b) => b.createdAt - a.createdAt);
-  }, [registrations]);
+  }, [registrations, serverRecentActivities]);
 
   const formatTimeAgo = (date) => {
     if (!date || isNaN(date.getTime())) return '';
@@ -661,7 +696,7 @@ export default function FollowupDashboard({
         <div className="flex flex-wrap items-center bg-gray-100 p-1 rounded-xl border border-gray-200 gap-1 w-full sm:w-auto">
           <button
             onClick={() => handleCategorySwitch('original')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 rounded-lg font-black text-xs sm:text-sm transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg font-black text-xs sm:text-sm transition-all cursor-pointer ${
               activeCategory === 'original'
                 ? 'bg-blue-600 text-white shadow-md'
                 : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
@@ -673,6 +708,40 @@ export default function FollowupDashboard({
               activeCategory === 'original' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
             }`}>
               {categoryCounts.original}
+            </span>
+          </button>
+
+          <button
+            onClick={() => handleCategorySwitch('other')}
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg font-black text-xs sm:text-sm transition-all cursor-pointer ${
+              activeCategory === 'other'
+                ? 'bg-cyan-600 text-white shadow-md'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+            }`}
+          >
+            <Layers size={16} />
+            <span>Other Leads</span>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+              activeCategory === 'other' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
+            }`}>
+              {categoryCounts.other || 0}
+            </span>
+          </button>
+
+          <button
+            onClick={() => handleCategorySwitch('future')}
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg font-black text-xs sm:text-sm transition-all cursor-pointer ${
+              activeCategory === 'future'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50'
+            }`}
+          >
+            <Clock size={16} />
+            <span>Future Leads</span>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+              activeCategory === 'future' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
+            }`}>
+              {categoryCounts.future || 0}
             </span>
           </button>
 
@@ -748,7 +817,9 @@ export default function FollowupDashboard({
 
         {/* Category Header Label */}
         <div className="hidden lg:flex items-center gap-2 text-xs font-extrabold text-gray-500 uppercase tracking-wider pr-2">
-          {activeCategory === 'original' && '📥 Inbound Website Leads & Direct Applications'}
+          {activeCategory === 'original' && '📥 Website & WhatsApp Inbound Leads'}
+          {activeCategory === 'other' && '🗂️ Other & Manual Entry Leads'}
+          {activeCategory === 'future' && '🔮 Future Leads (Not Needed Right Now · Follow Up Later)'}
           {activeCategory === 'coldcall' && '📞 Outbound Calling Database & Bulk Leads'}
           {activeCategory === 'confirmed' && '🏆 Finalized Students & Course Enrollments'}
           {activeCategory === 'admincall' && '👑 Priority Calls Assigned to Admins (Vivek, Manthan, Jaydeep, Kuldeep)'}
@@ -761,7 +832,7 @@ export default function FollowupDashboard({
         <div className="bg-white rounded-xl p-4 border border-blue-200 shadow-sm flex flex-col justify-center">
           <div className="text-2xl sm:text-3xl font-black text-slate-800">{categoryStats.total.toLocaleString()}</div>
           <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mt-1">
-            {activeCategory === 'coldcall' ? 'Total Cold Leads' : activeCategory === 'confirmed' ? 'Confirmed Students' : activeCategory === 'admincall' ? 'Admin Calls Queue' : activeCategory === 'notinterested' ? 'Total Not Interested' : 'Total Original'}
+            {activeCategory === 'coldcall' ? 'Total Cold Leads' : activeCategory === 'other' ? 'Total Other Leads' : activeCategory === 'future' ? 'Total Future Leads' : activeCategory === 'confirmed' ? 'Confirmed Students' : activeCategory === 'admincall' ? 'Admin Calls Queue' : activeCategory === 'notinterested' ? 'Total Not Interested' : 'Total Original'}
           </div>
         </div>
         <div className="bg-green-50 rounded-xl p-4 border border-green-300 shadow-sm flex flex-col justify-center">
@@ -795,7 +866,7 @@ export default function FollowupDashboard({
           <div className="flex items-center gap-2 text-sm font-bold text-gray-700">
             <span className="flex items-center justify-center w-6 h-6 border border-gray-300 rounded bg-gray-50 text-xs">⛶</span>
             <span>
-              {activeCategory === 'coldcall' ? 'Cold Call Tele-calling' : activeCategory === 'confirmed' ? 'Confirmed Enrollments' : activeCategory === 'admincall' ? 'Admin Priority Calling Queue' : 'Original Leads CRM'}
+              {activeCategory === 'coldcall' ? 'Cold Call Tele-calling' : activeCategory === 'other' ? 'Other & Manual Leads' : activeCategory === 'future' ? 'Future Leads Pipeline' : activeCategory === 'confirmed' ? 'Confirmed Enrollments' : activeCategory === 'admincall' ? 'Admin Priority Calling Queue' : activeCategory === 'notinterested' ? 'Not Interested Leads' : 'Website & WhatsApp Leads (Original)'}
             </span>
             <span className="text-xs text-gray-400 font-normal">
               ({filteredLeads.length.toLocaleString()} leads matching filters)
@@ -803,15 +874,49 @@ export default function FollowupDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            {/* BULK IMPORT BUTTON (Prominent on Cold Call) */}
-            {activeCategory === 'coldcall' && (
-              <button 
-                onClick={() => setIsBulkImportOpen(true)}
-                className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-md hover:scale-105 cursor-pointer"
+            {/* WHATSAPP AUTO-SYNC BUTTON (On Original Leads) */}
+            {activeCategory === 'original' && (
+              <button
+                onClick={() => setIsWhatsAppModalOpen(true)}
+                className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-md cursor-pointer"
               >
-                <Upload size={16} />
-                <span>+ Import Bulk Leads (6000+)</span>
+                <MessageCircle size={16} />
+                <span>WhatsApp Auto-Sync</span>
               </button>
+            )}
+
+            {/* BULK IMPORT & CLEAR BUTTONS (On Cold Call) */}
+            {activeCategory === 'coldcall' && (
+              <>
+                <button 
+                  onClick={() => setIsBulkImportOpen(true)}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-md hover:scale-105 cursor-pointer"
+                >
+                  <Upload size={16} />
+                  <span>+ Import Bulk Leads (6000+)</span>
+                </button>
+                {categoryCounts.coldcall > 0 && (
+                  <button
+                    onClick={async () => {
+                      if (!window.confirm(`Delete ALL ${categoryCounts.coldcall} Cold Call leads permanently?`)) return;
+                      try {
+                        const res = await fetch(`${API_URL}/api/admin/registrations/bulk/coldcall`, { method: 'DELETE' });
+                        const data = await res.json();
+                        if (res.ok && data.success) {
+                          showToast(`🗑️ Deleted ${data.deletedCount} Cold Call leads!`);
+                          fetchRegistrations();
+                        }
+                      } catch (err) {
+                        console.error(err);
+                      }
+                    }}
+                    className="flex items-center gap-2 px-3.5 py-2.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs sm:text-sm font-bold rounded-xl transition-colors cursor-pointer"
+                  >
+                    <Trash2 size={15} />
+                    <span>Clear All Cold Call</span>
+                  </button>
+                )}
+              </>
             )}
 
             {/* ADD MANUAL LEAD BUTTON */}
@@ -948,7 +1053,16 @@ export default function FollowupDashboard({
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {paginatedLeads.length === 0 ? (
+            {loadingRegs ? (
+              <tr>
+                <td colSpan={activeCategory === 'coldcall' ? 7 : activeCategory === 'admincall' ? 8 : 6} className="p-16 text-center text-gray-500">
+                  <div className="flex items-center justify-center gap-2 font-bold text-sm">
+                    <RefreshCw size={18} className="animate-spin text-blue-600" />
+                    <span>Loading {activeCategory} leads...</span>
+                  </div>
+                </td>
+              </tr>
+            ) : paginatedLeads.length === 0 ? (
               <tr>
                 <td colSpan={activeCategory === 'coldcall' ? 7 : activeCategory === 'admincall' ? 8 : 6} className="p-16 text-center text-gray-400">
                   <div className="max-w-md mx-auto space-y-3">
@@ -1142,14 +1256,36 @@ export default function FollowupDashboard({
                           <Plus size={14} /> Update
                         </button>
 
-                        {/* MOVE TO ORIGINAL (Only on Cold Call) */}
-                        {activeCategory === 'coldcall' && (
+                        {/* MOVE TO ORIGINAL (On Cold Call, Other, Future, Not Interested) */}
+                        {(activeCategory === 'coldcall' || activeCategory === 'notinterested') && (
                           <button
                             onClick={() => handleMoveToOriginal(reg)}
                             title="Move this lead to Original Leads"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-lg transition-colors cursor-pointer"
                           >
                             <ArrowRightLeft size={13} /> Move Original
+                          </button>
+                        )}
+
+                        {/* MOVE TO FUTURE LEADS (Available on all non-future, non-confirmed tabs) */}
+                        {activeCategory !== 'future' && activeCategory !== 'confirmed' && (
+                          <button
+                            onClick={() => handleMoveLead(reg, 'future', 'Future Leads')}
+                            title="Move to Future Leads (Interested Later)"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Clock size={13} /> Future
+                          </button>
+                        )}
+
+                        {/* MOVE TO OTHER LEADS (When inside Future or Original if needed) */}
+                        {activeCategory === 'future' && (
+                          <button
+                            onClick={() => handleMoveLead(reg, 'other', 'Other Leads')}
+                            title="Move back to Other Leads"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border border-cyan-200 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                          >
+                            <ArrowRightLeft size={13} /> Move Active
                           </button>
                         )}
 
@@ -1193,7 +1329,7 @@ export default function FollowupDashboard({
                   {/* Expanded Follow-up History */}
                   {expandedLeadId === reg.id && reg.followUpHistory && (
                     <tr>
-                      <td colSpan={activeCategory === 'coldcall' ? 7 : 6} className="p-0 bg-gray-50/70 border-t border-gray-100">
+                      <td colSpan={activeCategory === 'coldcall' ? 7 : activeCategory === 'admincall' ? 8 : 6} className="p-0 bg-gray-50/70 border-t border-gray-100">
                         <div className="p-6 border-l-4 border-blue-500 ml-4 my-4 bg-white rounded-r-xl shadow-sm max-w-4xl">
                           <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-4 flex items-center gap-2">
                             <Clock size={14}/> Full Follow-up Timeline ({reg.followUpHistory.length} interactions)
@@ -1321,7 +1457,7 @@ export default function FollowupDashboard({
                   <div className="flex items-center gap-2 text-xs font-bold text-gray-900">
                     <span className="text-gray-400">for</span>
                     <button
-                      onClick={() => handleOpenFollowup(act.lead)}
+                      onClick={() => act.lead && handleOpenModal(act.lead)}
                       className="font-extrabold text-blue-700 hover:underline cursor-pointer"
                     >
                       {act.leadName}
@@ -1371,12 +1507,14 @@ export default function FollowupDashboard({
                     <Clock size={11} /> {formatTimeAgo(act.createdAt)}
                   </div>
 
-                  <button
-                    onClick={() => handleOpenFollowup(act.lead)}
-                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold border border-gray-200 cursor-pointer transition-colors"
-                  >
-                    View
-                  </button>
+                  {act.lead && (
+                    <button
+                      onClick={() => handleOpenModal(act.lead)}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold border border-gray-200 cursor-pointer transition-colors"
+                    >
+                      View
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -1476,17 +1614,35 @@ export default function FollowupDashboard({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                  Caller / Executive Name
-                </label>
-                <input 
-                  type="text" 
-                  placeholder="e.g. Pooja Ma'am"
-                  value={leadForm.callerName} 
-                  onChange={e => setLeadForm({ ...leadForm, callerName: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                    Source (Auto-Routes Tab)
+                  </label>
+                  <select
+                    value={leadForm.source}
+                    onChange={e => setLeadForm({ ...leadForm, source: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                  >
+                    <option value="WhatsApp">WhatsApp (Original Leads)</option>
+                    <option value="Website">Website (Original Leads)</option>
+                    <option value="Manual Entry">Manual Entry (Other Leads)</option>
+                    <option value="Meta / Instagram">Meta / Instagram (Other Leads)</option>
+                    <option value="Referral">Referral (Other Leads)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                    Caller / Executive Name
+                  </label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. Pooja Ma'am"
+                    value={leadForm.callerName} 
+                    onChange={e => setLeadForm({ ...leadForm, callerName: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                  />
+                </div>
               </div>
 
               <div>
@@ -1530,7 +1686,7 @@ export default function FollowupDashboard({
             <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                  {selectedLead.name.charAt(0)}
+                  {(selectedLead.name || 'L').charAt(0)}
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-gray-900 leading-tight">
@@ -1556,6 +1712,7 @@ export default function FollowupDashboard({
                   {[
                     { label: 'Call Again', color: 'border-blue-400 bg-blue-50 text-blue-800' },
                     { label: 'Pending Lead', color: 'border-purple-400 bg-purple-50 text-purple-800' },
+                    { label: 'Future Lead', color: 'border-indigo-400 bg-indigo-50 text-indigo-800' },
                     { label: 'Client Done', color: 'border-green-400 bg-green-50 text-green-800' },
                     { label: 'Not Interested', color: 'border-red-400 bg-red-50 text-red-800' },
                     { label: 'No Answer / Busy', color: 'border-orange-400 bg-orange-50 text-orange-800' },
@@ -1748,6 +1905,126 @@ export default function FollowupDashboard({
         }}
         defaultCaller="Admin"
       />
+
+      {/* ── Modal 5: WhatsApp Auto-Sync Setup & Live Test ── */}
+      {isWhatsAppModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-gray-100 overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-emerald-50/60">
+              <div className="flex items-center gap-2 font-black text-emerald-950 text-base">
+                <MessageCircle className="text-emerald-600" size={20} />
+                <span>WhatsApp Automatic Lead Capture</span>
+              </div>
+              <button onClick={() => setIsWhatsAppModalOpen(false)} className="text-gray-400 hover:text-gray-700 p-1 rounded-full cursor-pointer">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-5 text-sm">
+              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+                <div className="text-xs font-black uppercase tracking-wider text-emerald-800">
+                  1. Webhook URL (Wababa / Meta / Pabbly ma paste karo)
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-xs bg-white px-3 py-2 rounded-lg border border-emerald-200 text-gray-800 font-mono break-all">
+                    {`${API_URL || window.location.origin}/api/webhooks/whatsapp`}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(`${API_URL || window.location.origin}/api/webhooks/whatsapp`);
+                      showToast('📋 Webhook URL copied!');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Copy size={13} /> Copy
+                  </button>
+                </div>
+                <div className="text-[11px] text-emerald-900">
+                  Verify Token (Meta Cloud API): <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">banaviaebrand_wa_2026</code>
+                </div>
+                <p className="text-[11px] text-emerald-800 leading-relaxed">
+                  Jeva j koi WhatsApp par message karse, te automatic <strong>Original Leads</strong> ma add thai jase! (Note: Live server deploy hoy tyare public domain URL vaparvo.)
+                </p>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!waTestForm.phone) return;
+                  setWaTestSubmitting(true);
+                  try {
+                    const res = await fetch(`${API_URL}/api/webhooks/whatsapp`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(waTestForm)
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                      showToast(`💬 WhatsApp Lead ${data.action === 'updated' ? 'updated' : 'added to Original Leads'}!`);
+                      setWaTestForm({ name: '', phone: '', message: 'Hi, I want details about the 26th December workshop' });
+                      setIsWhatsAppModalOpen(false);
+                      fetchRegistrations();
+                    } else {
+                      alert(data.reason || data.error || 'Failed to add WhatsApp lead');
+                    }
+                  } catch (err) {
+                    console.error(err);
+                    alert('Network error testing WhatsApp webhook');
+                  } finally {
+                    setWaTestSubmitting(false);
+                  }
+                }}
+                className="space-y-3 border-t border-gray-100 pt-4"
+              >
+                <div className="text-xs font-black uppercase tracking-wider text-gray-700">
+                  2. Quick Add / Test WhatsApp Lead
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    placeholder="Customer Name"
+                    value={waTestForm.name}
+                    onChange={(e) => setWaTestForm({ ...waTestForm, name: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="WhatsApp Number *"
+                    value={waTestForm.phone}
+                    onChange={(e) => setWaTestForm({ ...waTestForm, phone: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <input
+                  type="text"
+                  placeholder="WhatsApp Message"
+                  value={waTestForm.message}
+                  onChange={(e) => setWaTestForm({ ...waTestForm, message: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsWhatsAppModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={waTestSubmitting}
+                    className="px-4 py-2 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                  >
+                    {waTestSubmitting ? 'Adding...' : '+ Test / Add WhatsApp Lead'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

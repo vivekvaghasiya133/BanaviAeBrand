@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CheckCircle, AlertCircle } from 'lucide-react';
 import { API_URL } from '../config';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function RegistrationForm() {
   const [formData, setFormData] = useState({
@@ -21,51 +22,37 @@ export default function RegistrationForm() {
   
   const [status, setStatus] = useState('idle'); // idle, submitting, success, error
   const [errorMessage, setErrorMessage] = useState('');
-  const [workshops, setWorkshops] = useState([]);
-  const [loadingWorkshops, setLoadingWorkshops] = useState(true);
+  const { workshops, loading: loadingWorkshops } = useWorkshops();
 
   useEffect(() => {
-    fetch(`${API_URL}/api/workshops?_t=${Date.now()}`, { cache: 'no-store' })
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.success) {
-          setWorkshops(data.data);
-          // Auto-select 26th December workshop or first available
-          setFormData(prev => {
-            if (prev.workshopId) return prev;
-            const decWs = data.data.find(w => 
-              (w.date.toLowerCase().includes('26th dec') || w.date.toLowerCase().includes('dec')) && !w.isFull
-            );
-            if (decWs) return { ...prev, workshopId: decWs.id };
-            if (data.data.length > 0) return { ...prev, workshopId: data.data[0].id };
-            return prev;
-          });
-        }
-        setLoadingWorkshops(false);
-      })
-      .catch(err => {
-        console.error(err);
-        setLoadingWorkshops(false);
+    if (workshops.length > 0) {
+      setFormData(prev => {
+        if (prev.workshopId) return prev;
+        const decWs = workshops.find(w =>
+          (w.date.toLowerCase().includes('26th dec') || w.date.toLowerCase().includes('dec')) && !w.isFull
+        );
+        if (decWs) return { ...prev, workshopId: decWs.id };
+        return { ...prev, workshopId: workshops[0].id };
       });
+    }
+  }, [workshops]);
 
+  useEffect(() => {
     const handleSelectWs = (e) => {
       if (e.detail?.workshopId) {
         setFormData(prev => ({ ...prev, workshopId: e.detail.workshopId }));
       } else if (e.detail?.workshopDate) {
-        setWorkshops(curr => {
-          const matched = curr.find(w => 
-            w.date.toLowerCase().includes(e.detail.workshopDate.toLowerCase())
-          );
-          if (matched) {
-            setFormData(prev => ({ ...prev, workshopId: matched.id }));
-          }
-          return curr;
-        });
+        const matched = workshops.find(w =>
+          w.date.toLowerCase().includes(e.detail.workshopDate.toLowerCase())
+        );
+        if (matched) {
+          setFormData(prev => ({ ...prev, workshopId: matched.id }));
+        }
       }
     };
     window.addEventListener('selectWorkshop', handleSelectWs);
     return () => window.removeEventListener('selectWorkshop', handleSelectWs);
-  }, []);
+  }, [workshops]);
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -130,9 +117,12 @@ export default function RegistrationForm() {
       
       <div className="mb-8 text-center">
         <h2 className="text-3xl font-black text-white mb-2 uppercase tracking-tight">APPLY FOR BANAVIAEBRAND</h2>
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-full text-amber-400 text-xs font-black uppercase tracking-wider mt-1 shadow-[0_0_15px_rgba(245,158,11,0.2)]">
-          <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-          <span>🔥 26TH DECEMBER 2026 WORKSHOP · 2026 ની છેલ્લી બેચ (ONLY 16 SEATS LEFT)</span>
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded-full text-emerald-400 text-xs font-black uppercase tracking-wider mt-1 shadow-[0_0_15px_rgba(16,185,129,0.2)]">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+          <span>
+            🔥 26TH DECEMBER 2026 WORKSHOP ·{' '}
+            {slotsLeft !== null ? `${slotsLeft} SEATS AVAILABLE` : '2026 LAST BATCH'}
+          </span>
         </div>
         <p className="text-white/50 text-xs mt-2 uppercase tracking-wider font-semibold">
           વહેલા તે પહેલાના ધોરણે રજીસ્ટ્રેશન (First Come, First Served)

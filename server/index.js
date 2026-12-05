@@ -43,6 +43,7 @@ const workshopSchema = new mongoose.Schema({
   date: { type: String, required: true },
   location: { type: String, required: true },
   maxSlots: { type: Number, required: true },
+  isCompleted: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now }
 });
 
@@ -61,8 +62,8 @@ const registrationSchema = new mongoose.Schema({
   source: { type: String, default: 'Direct' },
   workshopId: { type: String, default: '' },
   workshopDate: { type: String, default: '' },
-  // Lead Categories: 'original' | 'coldcall' | 'confirmed'
-  leadType: { type: String, enum: ['original', 'coldcall', 'confirmed'], default: 'original', index: true },
+  // Lead Categories: 'original' (Website/WhatsApp) | 'other' (Manual/Other) | 'future' | 'coldcall' | 'confirmed'
+  leadType: { type: String, enum: ['original', 'other', 'future', 'coldcall', 'confirmed'], default: 'original', index: true },
   tag: { type: String, default: '', index: true },
   confirmedAt: { type: Date },
   confirmedCourse: { type: String, default: '' },
@@ -82,6 +83,11 @@ const registrationSchema = new mongoose.Schema({
   latestCallerName: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now }
 });
+
+registrationSchema.index({ leadType: 1, latestOutcome: 1, createdAt: -1 });
+registrationSchema.index({ latestOutcome: 1, assignedAdmin: 1, createdAt: -1 });
+registrationSchema.index({ workshopId: 1, leadType: 1 });
+registrationSchema.index({ workshopDate: 1, leadType: 1 });
 
 const User = mongoose.model('User', userSchema);
 const Workshop = mongoose.model('Workshop', workshopSchema);
@@ -281,30 +287,55 @@ app.delete('/api/admin/users/:id', async (req, res) => {
 app.get('/api/workshops', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
-    const workshops = await Workshop.find().lean();
-    
-    // For each workshop, count registrations
-    const enrichedWorkshops = await Promise.all(workshops.map(async (ws) => {
-      const booked = await Registration.countDocuments({ 
-        $or: [
-          { workshopId: ws._id.toString() },
-          { workshopId: ws._id },
-          { workshopDate: ws.date } // backward compatibility for old data if migrated
-        ]
+    const includeCompleted = req.query.includeCompleted === 'true';
+    const includeConfirmed = req.query.includeConfirmed === 'true';
+    const wsFilter = includeCompleted ? {} : { isCompleted: { $ne: true } };
+
+    const [workshops, confirmedRegs] = await Promise.all([
+      Workshop.find(wsFilter).sort({ isCompleted: 1, createdAt: -1 }).lean(),
+      Registration.find({ leadType: 'confirmed' })
+        .select('name phone city profession workshopId workshopDate confirmedCourse confirmedNote confirmedAt latestCallerName')
+        .sort({ confirmedAt: -1, createdAt: -1 })
+        .lean()
+    ]);
+
+    const enrichedWorkshops = workshops.map((ws) => {
+      const wsIdStr = ws._id.toString();
+      const wsDateLower = (ws.date || '').trim().toLowerCase();
+
+      const matchedConfirmed = confirmedRegs.filter((r) => {
+        if (r.workshopId && String(r.workshopId) === wsIdStr) return true;
+        if (r.workshopDate && r.workshopDate.trim().toLowerCase() === wsDateLower) return true;
+        if (r.confirmedCourse && wsDateLower && r.confirmedCourse.toLowerCase().includes(wsDateLower)) return true;
+        return false;
       });
-      // 10 seats booked as requested for 2026 last batch
-      const effectiveBooked = Math.min(ws.maxSlots, Math.max(10, booked));
+
+      const booked = matchedConfirmed.length;
       return {
-        id: ws._id.toString(),
+        id: wsIdStr,
         date: ws.date,
         location: ws.location,
         maxSlots: ws.maxSlots,
-        slotsBooked: effectiveBooked,
-        slotsLeft: Math.max(0, ws.maxSlots - effectiveBooked),
-        isFull: effectiveBooked >= ws.maxSlots
+        isCompleted: !!ws.isCompleted,
+        slotsBooked: booked,
+        slotsLeft: Math.max(0, ws.maxSlots - booked),
+        isFull: booked >= ws.maxSlots,
+        ...(includeConfirmed ? {
+          confirmedLeads: matchedConfirmed.map(r => ({
+            id: r._id.toString(),
+            name: r.name,
+            phone: r.phone,
+            city: r.city || '',
+            profession: r.profession || '',
+            confirmedCourse: r.confirmedCourse || ws.date,
+            confirmedNote: r.confirmedNote || '',
+            confirmedAt: r.confirmedAt,
+            latestCallerName: r.latestCallerName || 'Admin'
+          }))
+        } : {})
       };
-    }));
-    
+    });
+
     res.json({ success: true, data: enrichedWorkshops });
   } catch (error) {
     console.error('Error fetching workshops:', error);
@@ -315,7 +346,7 @@ app.get('/api/workshops', async (req, res) => {
 // Admin: Create workshop
 app.post('/api/admin/workshops', async (req, res) => {
   try {
-    const { date, location, maxSlots } = req.body;
+    const { date, location, maxSlots, isCompleted } = req.body;
     if (!date || !location || !maxSlots) {
       return res.status(400).json({ success: false, error: 'Missing fields' });
     }
@@ -323,7 +354,8 @@ app.post('/api/admin/workshops', async (req, res) => {
     const newWs = new Workshop({
       date,
       location,
-      maxSlots: parseInt(maxSlots, 10)
+      maxSlots: parseInt(maxSlots, 10),
+      isCompleted: !!isCompleted
     });
     
     await newWs.save();
@@ -334,11 +366,36 @@ app.post('/api/admin/workshops', async (req, res) => {
         id: newWs._id.toString(),
         date: newWs.date,
         location: newWs.location,
-        maxSlots: newWs.maxSlots
+        maxSlots: newWs.maxSlots,
+        isCompleted: !!newWs.isCompleted
       }
     });
   } catch (error) {
     console.error('Error creating workshop:', error);
+    res.status(500).json({ success: false, error: 'Server error' });
+  }
+});
+
+// Admin: Update workshop (e.g. toggle isCompleted or update slots)
+app.patch('/api/admin/workshops/:id', async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid ID format' });
+    }
+    const { date, location, maxSlots, isCompleted } = req.body;
+    const updateData = {};
+    if (date !== undefined) updateData.date = date;
+    if (location !== undefined) updateData.location = location;
+    if (maxSlots !== undefined) updateData.maxSlots = parseInt(maxSlots, 10);
+    if (isCompleted !== undefined) updateData.isCompleted = !!isCompleted;
+
+    const updated = await Workshop.findByIdAndUpdate(req.params.id, updateData, { returnDocument: 'after' });
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Workshop not found' });
+    }
+    res.json({ success: true, data: { ...updated.toObject(), id: updated._id.toString() } });
+  } catch (error) {
+    console.error('Error updating workshop:', error);
     res.status(500).json({ success: false, error: 'Server error' });
   }
 });
@@ -382,7 +439,7 @@ app.post('/api/register', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid workshop selected.' });
     }
 
-    const bookedForWorkshop = await Registration.countDocuments({ workshopId });
+    const bookedForWorkshop = await Registration.countDocuments({ workshopId, leadType: 'confirmed' });
     
     if (bookedForWorkshop >= targetWorkshop.maxSlots) {
       return res.status(400).json({ success: false, error: 'Sorry, this workshop is full.' });
@@ -452,6 +509,12 @@ app.get('/api/admin/registrations', async (req, res) => {
     if (leadType === 'original') {
       query.$or = [{ leadType: 'original' }, { leadType: { $exists: false } }, { leadType: null }];
       query.latestOutcome = { $nin: ['Admin Call', 'Not Interested'] };
+    } else if (leadType === 'other') {
+      query.leadType = 'other';
+      query.latestOutcome = { $nin: ['Admin Call', 'Not Interested'] };
+    } else if (leadType === 'future') {
+      query.leadType = 'future';
+      query.latestOutcome = { $nin: ['Admin Call', 'Not Interested'] };
     } else if (leadType === 'coldcall') {
       query.leadType = 'coldcall';
       query.latestOutcome = { $nin: ['Admin Call', 'Not Interested'] };
@@ -503,35 +566,79 @@ app.get('/api/admin/registrations', async (req, res) => {
   }
 });
 
-// Admin: Get Lead Counts and Distinct Tags
+// Admin: Get Lead Counts and Distinct Tags (Single fast $facet aggregation)
 app.get('/api/admin/lead-counts', async (req, res) => {
   try {
-    const [original, coldcall, confirmed, admincall, notinterested, total] = await Promise.all([
-      Registration.countDocuments({
-        $or: [{ leadType: 'original' }, { leadType: { $exists: false } }, { leadType: null }],
-        latestOutcome: { $nin: ['Admin Call', 'Not Interested'] }
-      }),
-      Registration.countDocuments({ leadType: 'coldcall', latestOutcome: { $nin: ['Admin Call', 'Not Interested'] } }),
-      Registration.countDocuments({ leadType: 'confirmed' }),
-      Registration.countDocuments({ latestOutcome: 'Admin Call' }),
-      Registration.countDocuments({ latestOutcome: 'Not Interested' }),
-      Registration.countDocuments({})
+    const [result] = await Registration.aggregate([
+      {
+        $facet: {
+          original: [
+            {
+              $match: {
+                $or: [{ leadType: 'original' }, { leadType: { $exists: false } }, { leadType: null }],
+                latestOutcome: { $nin: ['Admin Call', 'Not Interested'] }
+              }
+            },
+            { $count: 'count' }
+          ],
+          other: [
+            { $match: { leadType: 'other', latestOutcome: { $nin: ['Admin Call', 'Not Interested'] } } },
+            { $count: 'count' }
+          ],
+          future: [
+            { $match: { leadType: 'future', latestOutcome: { $nin: ['Admin Call', 'Not Interested'] } } },
+            { $count: 'count' }
+          ],
+          coldcall: [
+            { $match: { leadType: 'coldcall', latestOutcome: { $nin: ['Admin Call', 'Not Interested'] } } },
+            { $count: 'count' }
+          ],
+          confirmed: [
+            { $match: { leadType: 'confirmed' } },
+            { $count: 'count' }
+          ],
+          admincall: [
+            { $match: { latestOutcome: 'Admin Call' } },
+            { $group: { _id: '$assignedAdmin', count: { $sum: 1 } } }
+          ],
+          notinterested: [
+            { $match: { latestOutcome: 'Not Interested' } },
+            { $count: 'count' }
+          ],
+          total: [
+            { $count: 'count' }
+          ],
+          tags: [
+            { $match: { leadType: 'coldcall', tag: { $ne: '' } } },
+            { $group: { _id: '$tag' } }
+          ]
+        }
+      }
     ]);
 
-    const adminBreakdown = {
-      Manthan: await Registration.countDocuments({ latestOutcome: 'Admin Call', assignedAdmin: 'Manthan' }),
-      Vivek: await Registration.countDocuments({ latestOutcome: 'Admin Call', assignedAdmin: 'Vivek' }),
-      Jaydeep: await Registration.countDocuments({ latestOutcome: 'Admin Call', assignedAdmin: 'Jaydeep' }),
-      Kuldeep: await Registration.countDocuments({ latestOutcome: 'Admin Call', assignedAdmin: 'Kuldeep' }),
-    };
-
-    const distinctTags = await Registration.distinct('tag', { leadType: 'coldcall', tag: { $ne: '' } });
+    const adminBreakdown = { Manthan: 0, Vivek: 0, Jaydeep: 0, Kuldeep: 0 };
+    let admincallTotal = 0;
+    for (const item of result.admincall || []) {
+      admincallTotal += item.count;
+      if (item._id && Object.prototype.hasOwnProperty.call(adminBreakdown, item._id)) {
+        adminBreakdown[item._id] = item.count;
+      }
+    }
 
     res.json({
       success: true,
-      counts: { original, coldcall, confirmed, admincall, notinterested, total },
+      counts: {
+        original: result.original[0]?.count || 0,
+        other: result.other[0]?.count || 0,
+        future: result.future[0]?.count || 0,
+        coldcall: result.coldcall[0]?.count || 0,
+        confirmed: result.confirmed[0]?.count || 0,
+        admincall: admincallTotal,
+        notinterested: result.notinterested[0]?.count || 0,
+        total: result.total[0]?.count || 0
+      },
       adminBreakdown,
-      tags: distinctTags.filter(Boolean)
+      tags: (result.tags || []).map(t => t._id).filter(Boolean)
     });
   } catch (error) {
     console.error('Error fetching lead counts:', error);
@@ -674,7 +781,7 @@ app.patch('/api/admin/registrations/:id/move', async (req, res) => {
     }
 
     const { targetType, callerName, note } = req.body;
-    if (!targetType || !['original', 'coldcall', 'confirmed'].includes(targetType)) {
+    if (!targetType || !['original', 'other', 'future', 'coldcall', 'confirmed'].includes(targetType)) {
       return res.status(400).json({ success: false, error: 'Invalid target type' });
     }
 
@@ -686,9 +793,23 @@ app.patch('/api/admin/registrations/:id/move', async (req, res) => {
     const oldType = lead.leadType || 'original';
     lead.leadType = targetType;
 
-    const moveNote = note || `Moved from ${oldType.toUpperCase()} to ${targetType.toUpperCase()}`;
+    // If moving out of Not Interested or Admin Call into Future / Original / Other / Cold Call, clear closed outcome
+    if (lead.latestOutcome === 'Not Interested' || lead.latestOutcome === 'Admin Call') {
+      lead.latestOutcome = targetType === 'future' ? 'Future Lead' : 'Call Again';
+    } else if (targetType === 'future') {
+      lead.latestOutcome = 'Future Lead';
+    }
+
+    const labelMap = {
+      original: 'Original Leads',
+      other: 'Other Leads',
+      future: 'Future Leads',
+      coldcall: 'Cold Call',
+      confirmed: 'Confirmed'
+    };
+    const moveNote = note || `Moved from ${oldType.toUpperCase()} to ${labelMap[targetType] || targetType.toUpperCase()}`;
     lead.followUpHistory.push({
-      outcome: `Moved to ${targetType.charAt(0).toUpperCase() + targetType.slice(1)}`,
+      outcome: targetType === 'future' ? 'Future Lead' : `Moved to ${labelMap[targetType] || targetType}`,
       callerName: callerName || 'Admin',
       nextFollowUpDate: lead.latestNextFollowUpDate || '',
       note: moveNote,
@@ -730,6 +851,18 @@ app.patch('/api/admin/registrations/:id/confirm', async (req, res) => {
     lead.confirmedCourse = confirmedCourse || lead.workshopDate || 'Workshop';
     lead.confirmedNote = confirmedNote || '';
     if (callerName) lead.latestCallerName = callerName;
+
+    // Link workshopId & workshopDate to the selected workshop so workshop seat count updates immediately
+    const workshopsList = await Workshop.find().lean();
+    const courseLower = (lead.confirmedCourse || '').toLowerCase();
+    const matchedWs = workshopsList.find(ws =>
+      (req.body.workshopId && ws._id.toString() === String(req.body.workshopId)) ||
+      (ws.date && courseLower.includes(ws.date.toLowerCase()))
+    );
+    if (matchedWs) {
+      lead.workshopId = matchedWs._id.toString();
+      lead.workshopDate = matchedWs.date;
+    }
 
     const noteText = `Confirmed for ${lead.confirmedCourse}${confirmedNote ? ' | ' + confirmedNote : ''}`;
     lead.followUpHistory.push({
@@ -795,7 +928,7 @@ app.post('/api/admin/registrations', async (req, res) => {
     const { 
       name, phone, email, city, instagramHandle, profession,
       interestArea, source, outcome, callerName, nextFollowUpDate, note,
-      workshopDate
+      workshopDate, workshopId, confirmedCourse, confirmedNote
     } = req.body;
 
     if (!name || !phone) {
@@ -820,6 +953,19 @@ app.post('/api/admin/registrations', async (req, res) => {
       cleanPhone = cleanPhone.slice(1);
     }
 
+    const isConfirmed = req.body.leadType === 'confirmed' || outcome === 'Client Done';
+    let resolvedWorkshopId = workshopId || '';
+    let resolvedWorkshopDate = (workshopDate || '').trim();
+
+    if (resolvedWorkshopId && mongoose.Types.ObjectId.isValid(resolvedWorkshopId)) {
+      const ws = await Workshop.findById(resolvedWorkshopId).lean();
+      if (ws && !resolvedWorkshopDate) resolvedWorkshopDate = ws.date;
+    }
+
+    const sourceLower = (source || 'Manual Entry').trim().toLowerCase();
+    const defaultTypeForSource = (sourceLower.includes('whatsapp') || sourceLower.includes('website')) ? 'original' : 'other';
+    const resolvedLeadType = isConfirmed ? 'confirmed' : (req.body.leadType || defaultTypeForSource);
+
     const newReg = new Registration({
       name: name.trim(),
       phone: cleanPhone,
@@ -833,11 +979,15 @@ app.post('/api/admin/registrations', async (req, res) => {
       editingExperience: req.body.editingExperience || 'No',
       participationAgreement: true,
       source: (source || 'Manual Entry').trim(),
-      workshopDate: (workshopDate || '').trim(),
-      leadType: req.body.leadType || 'original',
+      workshopId: resolvedWorkshopId,
+      workshopDate: resolvedWorkshopDate,
+      leadType: resolvedLeadType,
+      confirmedAt: isConfirmed ? new Date() : undefined,
+      confirmedCourse: isConfirmed ? (confirmedCourse || resolvedWorkshopDate || 'Workshop') : '',
+      confirmedNote: isConfirmed ? (confirmedNote || note || '') : '',
       tag: (req.body.tag || '').trim(),
       followUpHistory,
-      latestOutcome: outcome || 'Call Again',
+      latestOutcome: isConfirmed ? 'Client Done' : (outcome || 'Call Again'),
       latestNextFollowUpDate: nextFollowUpDate || '',
       latestCallerName: (callerName || 'Admin').trim(),
       createdAt: new Date()
@@ -856,6 +1006,20 @@ app.post('/api/admin/registrations', async (req, res) => {
   } catch (error) {
     console.error('Error creating manual lead:', error);
     res.status(500).json({ success: false, error: error.message || 'Server error creating manual lead' });
+  }
+});
+
+// Admin: Bulk delete all active Cold Call leads (preserving Not Interested & Admin Call)
+app.delete('/api/admin/registrations/bulk/coldcall', async (req, res) => {
+  try {
+    const result = await Registration.deleteMany({
+      leadType: 'coldcall',
+      latestOutcome: { $nin: ['Admin Call', 'Not Interested'] }
+    });
+    res.json({ success: true, deletedCount: result.deletedCount });
+  } catch (error) {
+    console.error('Error bulk deleting coldcall leads:', error);
+    res.status(500).json({ success: false, error: 'Server error' });
   }
 });
 
@@ -905,6 +1069,10 @@ app.post('/api/admin/registrations/:id/followups', async (req, res) => {
       updateFields.assignedAdmin = assignedAdmin;
     }
 
+    if (outcome === 'Future Lead') {
+      updateFields.leadType = 'future';
+    }
+
     const updatedReg = await Registration.findByIdAndUpdate(
       req.params.id,
       { 
@@ -922,6 +1090,114 @@ app.post('/api/admin/registrations/:id/followups', async (req, res) => {
   } catch (error) {
     console.error('Error adding follow-up:', error);
     res.status(500).json({ success: false, error: 'Server error' });
+  }
+});
+
+// ── WhatsApp Webhook (Auto-Capture Incoming WhatsApp Leads into Original Leads) ──
+const WA_VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN || 'banaviaebrand_wa_2026';
+
+app.get('/api/webhooks/whatsapp', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (mode === 'subscribe' && token === WA_VERIFY_TOKEN && challenge) {
+    return res.status(200).send(challenge);
+  }
+  return res.json({ success: true, status: 'WhatsApp Webhook Active', verifyToken: WA_VERIFY_TOKEN });
+});
+
+app.post('/api/webhooks/whatsapp', async (req, res) => {
+  try {
+    const body = req.body || {};
+
+    // Extract phone, name & message across Wababa, Meta Cloud API, AiSensy, Pabbly/Zapier, or generic payloads
+    let rawPhone = '';
+    let rawName = '';
+    let messageText = '';
+
+    // 1. Meta WhatsApp Cloud API format
+    const metaValue = body?.entry?.[0]?.changes?.[0]?.value;
+    if (metaValue?.messages?.[0]) {
+      const msg = metaValue.messages[0];
+      const contact = metaValue.contacts?.[0];
+      rawPhone = msg.from || contact?.wa_id || '';
+      rawName = contact?.profile?.name || '';
+      messageText = msg.text?.body || msg.button?.text || `[${msg.type || 'WhatsApp'} message]`;
+    } else {
+      // 2. Wababa / Pabbly / Custom JSON format
+      const d = body.data || body.payload || body;
+      rawPhone = d.phone || d.from || d.mobile || d.sender || d.wa_id || d.contact?.phone || d.contact?.wa_id || '';
+      rawName = d.name || d.senderName || d.pushName || d.profileName || d.contact?.name || '';
+      messageText = d.message || d.text?.body || (typeof d.text === 'string' ? d.text : '') || d.body || d.caption || 'Incoming WhatsApp Inquiry';
+    }
+
+    let cleanPhone = String(rawPhone).trim().replace(/[\s\-\(\)\.\+]/g, '');
+    if (cleanPhone.length === 12 && cleanPhone.startsWith('91')) {
+      cleanPhone = cleanPhone.slice(2);
+    } else if (cleanPhone.length === 11 && cleanPhone.startsWith('0')) {
+      cleanPhone = cleanPhone.slice(1);
+    }
+
+    if (!cleanPhone || cleanPhone.length < 8) {
+      return res.status(200).json({ success: false, ignored: true, reason: 'No valid phone number in payload' });
+    }
+
+    const leadName = String(rawName || '').trim() || `WhatsApp ${cleanPhone.slice(-4)}`;
+    const cleanMsg = String(messageText || 'WhatsApp Inquiry').trim();
+
+    // Check if lead with this phone already exists
+    const phoneSuffix = cleanPhone.slice(-10);
+    const existing = await Registration.findOne({ phone: { $regex: `${phoneSuffix}$` } });
+
+    if (existing) {
+      existing.followUpHistory.push({
+        outcome: existing.latestOutcome || 'Pending',
+        callerName: 'WhatsApp Auto-Sync',
+        nextFollowUpDate: existing.latestNextFollowUpDate || '',
+        note: `💬 WhatsApp Msg: ${cleanMsg}`,
+        createdAt: new Date()
+      });
+      await existing.save();
+      return res.json({ success: true, action: 'updated', id: existing._id.toString() });
+    }
+
+    const activeWs = await Workshop.findOne({ isCompleted: { $ne: true } }).sort({ createdAt: -1 }).lean();
+
+    const newLead = new Registration({
+      name: leadName,
+      phone: cleanPhone,
+      city: String(body.city || '').trim(),
+      profession: 'WhatsApp Prospect',
+      whyJoin: cleanMsg,
+      interestArea: 'WhatsApp Inquiry',
+      source: 'WhatsApp',
+      workshopId: activeWs ? activeWs._id.toString() : '',
+      workshopDate: activeWs ? activeWs.date : '',
+      leadType: 'original',
+      latestOutcome: 'Pending',
+      latestCallerName: 'WhatsApp Auto-Sync',
+      followUpHistory: [{
+        outcome: 'Pending',
+        callerName: 'WhatsApp Auto-Sync',
+        nextFollowUpDate: '',
+        note: `💬 Auto-captured from WhatsApp: ${cleanMsg}`,
+        createdAt: new Date()
+      }],
+      createdAt: new Date()
+    });
+
+    await newLead.save();
+    console.log('💬 New WhatsApp Lead auto-added to Original Leads:', newLead.name, newLead.phone);
+
+    return res.json({
+      success: true,
+      action: 'created',
+      data: { ...newLead.toObject(), id: newLead._id.toString() }
+    });
+  } catch (error) {
+    console.error('Error in WhatsApp webhook:', error);
+    return res.status(500).json({ success: false, error: 'Webhook error' });
   }
 });
 

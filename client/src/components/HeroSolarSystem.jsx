@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 const CYCLER_WORDS = [
   { word: "BRAND", color: "#3B82F6" },
@@ -115,9 +116,8 @@ const PlanetOrb = ({ color, size }) => (
   </svg>
 );
 
-export default function HeroSolarSystem({ onOpenOnboarding }) {
+function WordCycler() {
   const [cyclerIndex, setCyclerIndex] = useState(0);
-  const [activePlanet, setActivePlanet] = useState(null);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -127,6 +127,52 @@ export default function HeroSolarSystem({ onOpenOnboarding }) {
   }, []);
 
   const current = CYCLER_WORDS[cyclerIndex];
+
+  return (
+    <div className="flex items-baseline justify-start gap-4" style={{ minHeight: '1.1em' }}>
+      <div
+        className="font-black leading-[0.88] tracking-tight text-[#3B82F6]"
+        style={{ fontSize: 'clamp(3.75rem, 8.5vw, 12rem)' }}
+      >
+        <AnimatePresence mode="wait">
+          <motion.span
+            key={current.word}
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -18 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="inline-block"
+            style={{ willChange: 'opacity, transform' }}
+          >
+            {current.word}
+          </motion.span>
+        </AnimatePresence>
+      </div>
+
+      {/* Pulsing Beacon Dot */}
+      <motion.span
+        animate={{ background: current.color }}
+        transition={{ duration: 0.4 }}
+        style={{
+          display: 'inline-block',
+          width: 12,
+          height: 12,
+          borderRadius: '50%',
+          marginBottom: 8,
+          boxShadow: `0 0 16px ${current.color}`,
+          flexShrink: 0,
+        }}
+      />
+    </div>
+  );
+}
+
+export default function HeroSolarSystem({ onOpenOnboarding }) {
+  const [activePlanet, setActivePlanet] = useState(null);
+  const { primaryWorkshop } = useWorkshops();
+  const totalSeats = primaryWorkshop?.maxSlots || 26;
+  const bookedSeats = primaryWorkshop?.slotsBooked || 0;
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
 
   return (
     <section className="relative min-h-[90vh] lg:min-h-screen bg-black flex flex-col justify-center overflow-hidden">
@@ -310,8 +356,8 @@ export default function HeroSolarSystem({ onOpenOnboarding }) {
             <span className="text-[#3B82F6] text-xs font-bold tracking-[0.4em] uppercase">
               બનાવીએ બ્રાન્ડ · 2026 LAST BATCH
             </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px] font-black uppercase tracking-wider animate-pulse shadow-[0_0_12px_rgba(245,158,11,0.3)]">
-              🔥 Only 16 Seats Left (10 Booked)
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-black uppercase tracking-wider animate-pulse shadow-[0_0_12px_rgba(16,185,129,0.3)]">
+              {bookedSeats === 0 ? `🔥 All ${totalSeats} Seats Available` : `🔥 ${seatsLeft} Seats Left (${bookedSeats} Booked)`}
             </span>
           </div>
 
@@ -335,41 +381,7 @@ export default function HeroSolarSystem({ onOpenOnboarding }) {
             </div>
 
             {/* Line 2: Rotating Word Cycler + Glowing Pulse Dot */}
-            <div className="flex items-baseline justify-start gap-4" style={{ minHeight: '1.1em' }}>
-              <div
-                className="font-black leading-[0.88] tracking-tight text-[#3B82F6]"
-                style={{ fontSize: 'clamp(3.75rem, 8.5vw, 12rem)' }}
-              >
-                <AnimatePresence mode="wait">
-                  <motion.span
-                    key={current.word}
-                    initial={{ opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -18 }}
-                    transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                    className="inline-block"
-                    style={{ willChange: 'opacity, transform' }}
-                  >
-                    {current.word}
-                  </motion.span>
-                </AnimatePresence>
-              </div>
-
-              {/* Pulsing Beacon Dot */}
-              <motion.span
-                animate={{ background: current.color }}
-                transition={{ duration: 0.4 }}
-                style={{
-                  display: 'inline-block',
-                  width: 12,
-                  height: 12,
-                  borderRadius: '50%',
-                  marginBottom: 8,
-                  boxShadow: `0 0 16px ${current.color}`,
-                  flexShrink: 0,
-                }}
-              />
-            </div>
+            <WordCycler />
 
             {/* Line 3: 1 DAY. */}
             <div className="overflow-hidden">
@@ -411,7 +423,7 @@ export default function HeroSolarSystem({ onOpenOnboarding }) {
                 data-cursor-label="Book 26th Dec"
                 className="group flex items-center gap-3 px-8 py-4 bg-[#3B82F6] text-white font-black rounded-full hover:bg-white hover:text-black transition-all duration-300 hover:scale-105 shadow-[0_0_40px_rgba(59,130,246,0.3)] text-sm uppercase tracking-wider cursor-pointer"
               >
-                <span>Book Slot (26th Dec · 16 Seats Left)</span>
+                <span>Book Slot (26th Dec · {bookedSeats === 0 ? `${totalSeats} Seats Open` : `${seatsLeft} Seats Left`})</span>
                 <svg
                   width="14"
                   height="14"

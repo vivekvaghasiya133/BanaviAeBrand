@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronDown, Sparkles, ArrowRight, Menu, X, ExternalLink } from 'lucide-react';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function Navbar({ onOpenOnboarding }) {
   const [scrolled, setScrolled] = useState(false);
@@ -8,6 +9,10 @@ export default function Navbar({ onOpenOnboarding }) {
   const [logoClicks, setLogoClicks] = useState(0);
   const [easterEggActive, setEasterEggActive] = useState(false);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
+  const { primaryWorkshop } = useWorkshops();
+  const totalSeats = primaryWorkshop?.maxSlots || 26;
+  const bookedSeats = primaryWorkshop?.slotsBooked || 0;
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -78,8 +83,8 @@ export default function Navbar({ onOpenOnboarding }) {
             2026 Last Batch: <strong className="text-white font-extrabold">26th December Workshop (Surat)</strong>
           </span>
           <span className="text-white/20 hidden sm:inline">|</span>
-          <span className="bg-amber-500/20 border border-amber-500/30 text-amber-400 px-2 py-0.5 rounded-full text-[11px] sm:text-xs font-black uppercase tracking-wider animate-pulse">
-            🔥 Only 16 Seats Left (10 Booked)
+          <span className="bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 px-2 py-0.5 rounded-full text-[11px] sm:text-xs font-black uppercase tracking-wider animate-pulse">
+            {bookedSeats === 0 ? `🔥 All ${totalSeats} Seats Available` : `🔥 ${seatsLeft} Seats Left (${bookedSeats} Booked)`}
           </span>
           <span className="text-[#3B82F6] font-bold inline-flex items-center gap-1 group-hover:text-white transition-colors ml-1">
             Register Now <ArrowRight size={12} className="group-hover:translate-x-1 transition-transform" />
@@ -300,7 +305,7 @@ export default function Navbar({ onOpenOnboarding }) {
             }}
             className="w-full py-3.5 rounded-xl bg-[#3B82F6] text-black font-extrabold text-center mt-4 shadow-[0_0_20px_rgba(59,130,246,0.4)] flex items-center justify-center gap-2"
           >
-            <span>Book Slot (26th Dec — 16 Seats Left)</span>
+            <span>Book Slot (26th Dec — {bookedSeats === 0 ? `${totalSeats} Seats Open` : `${seatsLeft} Seats Left`})</span>
             <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
           </button>
         </div>

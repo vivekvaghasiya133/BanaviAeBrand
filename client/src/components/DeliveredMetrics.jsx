@@ -1,7 +1,13 @@
 import React from 'react';
 import { Target, Users, Play, Clock, Smartphone, Zap } from 'lucide-react';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function DeliveredMetrics() {
+  const { primaryWorkshop } = useWorkshops();
+  const totalSeats = primaryWorkshop?.maxSlots || 26;
+  const bookedSeats = primaryWorkshop?.slotsBooked || 0;
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
+
   const metrics = [
     {
       value: "1",
@@ -10,9 +16,9 @@ export default function DeliveredMetrics() {
       icon: <Clock className="w-5 h-5 text-lime" />,
     },
     {
-      value: "16",
+      value: String(seatsLeft),
       unit: "SEATS",
-      label: "2026 Last Batch (10 Booked)",
+      label: bookedSeats === 0 ? "2026 Last Batch (All Open)" : `2026 Last Batch (${bookedSeats} Booked)`,
       icon: <Users className="w-5 h-5 text-[#00D4E8]" />,
     },
     {

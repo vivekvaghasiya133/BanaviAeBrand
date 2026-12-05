@@ -1,6 +1,12 @@
 import React from 'react';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function FinalCTA() {
+  const { primaryWorkshop } = useWorkshops();
+  const totalSeats = primaryWorkshop?.maxSlots || 26;
+  const bookedSeats = primaryWorkshop?.slotsBooked || 0;
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
+
   return (
     <section className="py-32 bg-[#3B82F6] text-black text-center relative overflow-hidden">
       <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
@@ -20,9 +26,11 @@ export default function FinalCTA() {
 
         <div className="mb-12">
           <div className="text-6xl md:text-8xl font-black tracking-tighter mb-2">₹11,500</div>
-          <div className="text-lg font-bold uppercase tracking-widest bg-black text-amber-400 inline-flex items-center gap-2 px-4 py-1.5 rounded-sm border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.3)]">
-            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-            2026 LAST BATCH (26TH DEC) — 16 SEATS LEFT (10 BOOKED)
+          <div className="text-lg font-bold uppercase tracking-widest bg-black text-emerald-400 inline-flex items-center gap-2 px-4 py-1.5 rounded-sm border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.3)]">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+            {bookedSeats === 0
+              ? `2026 LAST BATCH (26TH DEC) — ALL ${totalSeats} SEATS AVAILABLE`
+              : `2026 LAST BATCH (26TH DEC) — ${seatsLeft} SEATS LEFT (${bookedSeats} BOOKED)`}
           </div>
         </div>
 
@@ -42,7 +50,7 @@ export default function FinalCTA() {
           }}
           className="px-12 py-6 bg-black text-[#3B82F6] text-xl md:text-2xl font-black rounded-2xl hover:bg-neutral-900 transition-colors uppercase tracking-widest shadow-[0_20px_50px_rgba(0,0,0,0.3)] hover:scale-105 duration-300 cursor-pointer"
         >
-          BOOK YOUR SLOT — 16 SEATS LEFT
+          BOOK YOUR SLOT — {bookedSeats === 0 ? 'ALL SEATS AVAILABLE' : `${seatsLeft} SEATS LEFT`}
         </button>
         
         <p className="mt-6 text-black/70 font-bold uppercase tracking-widest text-sm">

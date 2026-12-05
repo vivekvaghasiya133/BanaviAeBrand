@@ -1,25 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { MapPin, Calendar, Users, ArrowRight } from 'lucide-react';
-import { API_URL } from '../config';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function UpcomingWorkshops() {
-  const [workshops, setWorkshops] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetch(`${API_URL}/api/workshops?_t=${Date.now()}`, { cache: 'no-store' })
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.success) {
-          setWorkshops(data.data);
-        }
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error(err);
-        setLoading(false);
-      });
-  }, []);
+  const { workshops, loading, primaryWorkshop } = useWorkshops();
+  const primaryTotal = primaryWorkshop?.maxSlots || 26;
+  const primaryBooked = primaryWorkshop?.slotsBooked || 0;
+  const primaryLeft = Math.max(0, primaryTotal - primaryBooked);
 
   const handleRegisterClick = (workshop) => {
     const el = document.getElementById('register');
@@ -45,7 +32,9 @@ export default function UpcomingWorkshops() {
           <div className="inline-flex items-center gap-2 px-3.5 py-1 bg-[#3B82F6]/10 border border-[#3B82F6]/20 text-[#3B82F6] text-xs font-bold uppercase tracking-widest rounded-full mb-4">
             <span>2026 LAST BATCH</span>
             <span className="text-white/30">·</span>
-            <span className="text-amber-400 font-black animate-pulse">🔥 ONLY 16 SEATS LEFT (10 BOOKED)</span>
+            <span className={`${primaryBooked === 0 ? 'text-emerald-400' : 'text-amber-400'} font-black animate-pulse`}>
+              {primaryBooked === 0 ? `🔥 ALL ${primaryTotal} SEATS AVAILABLE` : `🔥 ONLY ${primaryLeft} SEATS LEFT (${primaryBooked} BOOKED)`}
+            </span>
           </div>
           <h2 className="text-4xl md:text-5xl font-black uppercase tracking-tight">
             Upcoming <span className="text-[#3B82F6]">Workshops</span>

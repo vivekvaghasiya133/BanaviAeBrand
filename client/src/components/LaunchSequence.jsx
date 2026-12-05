@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Lightbulb, Video, Scissors, Share2, Target, CheckCircle2, Sparkles, ArrowRight } from 'lucide-react';
+import { useWorkshops } from '../hooks/useWorkshops';
 
 export default function LaunchSequence() {
   const [activeTab, setActiveTab] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const timerRef = useRef(null);
+  const { primaryWorkshop } = useWorkshops();
+  const totalSeats = primaryWorkshop?.maxSlots || 26;
+  const bookedSeats = primaryWorkshop?.slotsBooked || 0;
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
 
   const handleRegisterClick = (e) => {
     e?.preventDefault?.();
@@ -111,8 +116,8 @@ export default function LaunchSequence() {
 
             <span className="text-white/20 hidden sm:inline">|</span>
 
-            <span className="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 text-xs font-black tracking-wider uppercase animate-pulse">
-              🔥 Only 16 Seats Left (10 Booked)
+            <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-xs font-black tracking-wider uppercase animate-pulse">
+              {bookedSeats === 0 ? `🔥 All ${totalSeats} Seats Available` : `🔥 ${seatsLeft} Seats Left (${bookedSeats} Booked)`}
             </span>
 
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#3B82F6] text-black font-black text-xs uppercase tracking-wider group-hover:bg-white group-hover:scale-105 transition-all duration-200 shadow-md">

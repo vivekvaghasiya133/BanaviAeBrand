@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import LaunchSequence from './components/LaunchSequence';
 import CustomCursor from './components/CustomCursor';
 import Navbar from './components/Navbar';
@@ -9,7 +9,8 @@ import DeliveredMetrics from './components/DeliveredMetrics';
 import AboutTeam from './components/AboutTeam';
 import Footer from './components/Footer';
 import RegistrationForm from './components/RegistrationForm';
-import AdminPanel from './components/AdminPanel';
+
+const AdminPanel = lazy(() => import('./components/AdminPanel'));
 
 // New Components
 import BanaviAeBrandIntro from './components/BanaviAeBrandIntro';
@@ -28,7 +29,11 @@ function App() {
   const path = window.location.pathname;
 
   if (path === '/admin') {
-    return <AdminPanel />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#050507] text-white flex items-center justify-center font-bold text-sm">Loading CRM Portal...</div>}>
+        <AdminPanel />
+      </Suspense>
+    );
   }
   return (
     <>
