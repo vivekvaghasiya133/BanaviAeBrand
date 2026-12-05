@@ -524,11 +524,35 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
+// Helper to build a MongoDB filter matching a specific workshop
+const buildWorkshopMatch = async (workshopId) => {
+  if (!workshopId || workshopId === 'all' || !mongoose.Types.ObjectId.isValid(workshopId)) {
+    return null;
+  }
+  const ws = await Workshop.findById(workshopId).lean();
+  if (!ws) return null;
+  const escapedDate = (ws.date || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return {
+    $or: [
+      { workshopId: ws._id.toString() },
+      { workshopId: ws._id },
+      { workshopDate: ws.date },
+      ...(escapedDate ? [{ confirmedCourse: { $regex: escapedDate, $options: 'i' } }] : [])
+    ]
+  };
+};
+
 // Admin Routes for Registrations
 app.get('/api/admin/registrations', async (req, res) => {
   try {
-    const { leadType, tag, search, assignedAdmin } = req.query;
+    const { leadType, tag, search, assignedAdmin, workshopId } = req.query;
     let query = {};
+
+    const wsMatch = await buildWorkshopMatch(workshopId);
+    if (wsMatch) {
+      query.$and = query.$and || [];
+      query.$and.push(wsMatch);
+    }
 
     if (leadType === 'original') {
       query.$or = [{ leadType: 'original' }, { leadType: { $exists: false } }, { leadType: null }];
@@ -593,9 +617,13 @@ app.get('/api/admin/registrations', async (req, res) => {
 // Admin: Get Lead Counts and Distinct Tags (Single fast $facet aggregation)
 app.get('/api/admin/lead-counts', async (req, res) => {
   try {
-    const [result] = await Registration.aggregate([
-      {
-        $facet: {
+    const wsMatch = await buildWorkshopMatch(req.query.workshopId);
+    const pipeline = [];
+    if (wsMatch) {
+      pipeline.push({ $match: wsMatch });
+    }
+    pipeline.push({
+      $facet: {
           original: [
             {
               $match: {
@@ -637,8 +665,9 @@ app.get('/api/admin/lead-counts', async (req, res) => {
             { $group: { _id: '$tag' } }
           ]
         }
-      }
-    ]);
+      });
+
+    const [result] = await Registration.aggregate(pipeline);
 
     const adminBreakdown = { Manthan: 0, Vivek: 0, Jaydeep: 0, Kuldeep: 0 };
     let admincallTotal = 0;
@@ -674,8 +703,13 @@ app.get('/api/admin/lead-counts', async (req, res) => {
 app.get('/api/admin/recent-activities', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 40;
+    const wsMatch = await buildWorkshopMatch(req.query.workshopId);
+    const initialMatch = wsMatch
+      ? { $and: [{ 'followUpHistory.0': { $exists: true } }, wsMatch] }
+      : { 'followUpHistory.0': { $exists: true } };
+
     const activities = await Registration.aggregate([
-      { $match: { 'followUpHistory.0': { $exists: true } } },
+      { $match: initialMatch },
       { $unwind: '$followUpHistory' },
       {
         $project: {

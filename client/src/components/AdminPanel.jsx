@@ -39,6 +39,7 @@ export default function AdminPanel() {
 
   // Workshops state
   const [workshops, setWorkshops] = useState([]);
+  const [selectedWorkshopId, setSelectedWorkshopId] = useState('all'); // 'all' or specific workshop ID
   const [loadingWorkshops, setLoadingWorkshops] = useState(true);
   const [expandedWorkshopId, setExpandedWorkshopId] = useState(null);
   const [workshopMemberTab, setWorkshopMemberTab] = useState('confirmed'); // 'confirmed' | 'other'
@@ -61,9 +62,9 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (isAuthenticated && ['original', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(activeTab)) {
-      fetchRegistrations(activeTab);
+      fetchRegistrations(activeTab, selectedWorkshopId);
     }
-  }, [isAuthenticated, activeTab]);
+  }, [isAuthenticated, activeTab, selectedWorkshopId]);
 
   const fetchUsers = async () => {
     try {
@@ -77,17 +78,20 @@ export default function AdminPanel() {
     }
   };
 
-  const fetchRegistrations = async (tabOverride) => {
+  const fetchRegistrations = async (tabOverride, wsOverride) => {
     const targetTab = typeof tabOverride === 'string' ? tabOverride : activeTab;
+    const targetWs = typeof wsOverride === 'string' ? wsOverride : selectedWorkshopId;
+    const wsQuery = targetWs && targetWs !== 'all' ? `&workshopId=${encodeURIComponent(targetWs)}` : '';
+    const wsOnlyQuery = targetWs && targetWs !== 'all' ? `?workshopId=${encodeURIComponent(targetWs)}` : '';
     const isLeadTab = ['original', 'other', 'future', 'coldcall', 'confirmed', 'admincall', 'notinterested'].includes(targetTab);
     setLoadingRegs(true);
     try {
       const requests = [
         isLeadTab
-          ? fetch(`${API_URL}/api/admin/registrations?leadType=${targetTab}`)
+          ? fetch(`${API_URL}/api/admin/registrations?leadType=${targetTab}${wsQuery}`)
           : Promise.resolve(null),
-        fetch(`${API_URL}/api/admin/lead-counts`),
-        fetch(`${API_URL}/api/admin/recent-activities?limit=40`)
+        fetch(`${API_URL}/api/admin/lead-counts${wsOnlyQuery}`),
+        fetch(`${API_URL}/api/admin/recent-activities?limit=40${wsQuery}`)
       ];
 
       const [regsRes, countsRes, activitiesRes] = await Promise.all(requests);
@@ -371,7 +375,7 @@ export default function AdminPanel() {
       <div className="max-w-7xl mx-auto">
         
         {/* ── Top Header & Tab Buttons Switcher ── */}
-        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-8 gap-6 border-b border-white/10 pb-6">
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-5 gap-6 border-b border-white/10 pb-6">
           <div className="flex flex-wrap items-center justify-between gap-4 w-full xl:w-auto">
             <div>
               <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight uppercase flex items-center gap-3">
@@ -588,6 +592,60 @@ export default function AdminPanel() {
           </div>
         </div>
 
+        {/* ── Global Workshop / Batch Switcher Bar (Starting of Portal) ── */}
+        <div className="mb-6 bg-[#101018] border border-white/10 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-white/60 shrink-0">
+            <Calendar size={16} className="text-[#3B82F6]" />
+            <span>Switch Workshop / Batch:</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedWorkshopId('all')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                selectedWorkshopId === 'all'
+                  ? 'bg-[#3B82F6] text-black shadow-[0_0_15px_rgba(59,130,246,0.4)]'
+                  : 'bg-white/5 text-white/70 hover:bg-white/10 hover:text-white border border-white/10'
+              }`}
+            >
+              <span>🌐 All Workshops</span>
+            </button>
+
+            {workshops.map(ws => {
+              const isSelected = selectedWorkshopId === ws.id;
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => setSelectedWorkshopId(ws.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
+                    isSelected
+                      ? ws.isCompleted
+                        ? 'bg-amber-500 text-black shadow-[0_0_15px_rgba(245,158,11,0.4)]'
+                        : 'bg-emerald-500 text-black shadow-[0_0_15px_rgba(16,185,129,0.4)]'
+                      : 'bg-white/5 text-white/80 hover:bg-white/10 hover:text-white border border-white/10'
+                  }`}
+                >
+                  <span>{ws.isCompleted ? '📁' : '🟢'} {ws.date}</span>
+                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                    isSelected ? 'bg-black/20 text-black' : 'bg-white/10 text-white/70'
+                  }`}>
+                    {ws.slotsBooked}/{ws.maxSlots}
+                  </span>
+                  {ws.isCompleted && (
+                    <span className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-bold ${
+                      isSelected ? 'bg-black/15 text-black' : 'bg-white/10 text-white/50'
+                    }`}>
+                      Old
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* ── Caller Switcher Modal ── */}
         {isSwitchCallerOpen && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -644,10 +702,11 @@ export default function AdminPanel() {
             loadingRegs={loadingRegs}
             leadCounts={leadCounts}
             serverRecentActivities={recentActivities}
-            fetchRegistrations={() => fetchRegistrations(activeTab)} 
+            fetchRegistrations={() => fetchRegistrations(activeTab, selectedWorkshopId)} 
             activeCategory={activeTab} 
             setActiveCategory={setActiveTab}
             workshops={workshops}
+            selectedWorkshopId={selectedWorkshopId}
             activeCaller={activeCaller}
             setActiveCaller={setActiveCaller}
           />

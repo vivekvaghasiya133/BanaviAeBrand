@@ -117,6 +117,7 @@ export default function FollowupDashboard({
   activeCategory = 'original', 
   setActiveCategory,
   workshops = [],
+  selectedWorkshopId = 'all',
   activeCaller = 'Vivek',
   setActiveCaller
 }) {
@@ -294,6 +295,7 @@ export default function FollowupDashboard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...leadForm,
+          workshopId: selectedWorkshopId && selectedWorkshopId !== 'all' ? selectedWorkshopId : (leadForm.workshopId || ''),
           leadType: activeCategory === 'coldcall' ? 'coldcall' : activeCategory === 'future' ? 'future' : (leadForm.source === 'WhatsApp' || leadForm.source === 'Website') ? 'original' : (activeCategory === 'original' ? 'original' : 'other')
         })
       });
