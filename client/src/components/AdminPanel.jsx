@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Search, Download, Trash2, Calendar, MapPin, Hash, Plus, PhoneCall, Award, CheckCircle2, Crown, User, RefreshCw, LogOut, Key, ShieldCheck, Check, Shield, Lock, Eye, EyeOff, UserX, Clock, Layers } from 'lucide-react';
+import { Users, Search, Download, Trash2, Calendar, MapPin, Hash, Plus, PhoneCall, Award, CheckCircle2, Crown, User, RefreshCw, LogOut, Key, ShieldCheck, Check, Shield, Lock, Eye, EyeOff, UserX, Clock, Layers, Edit3 } from 'lucide-react';
 import { API_URL } from '../config';
 import FollowupDashboard from './FollowupDashboard';
 import UserManagement from './UserManagement';
@@ -41,6 +41,8 @@ export default function AdminPanel() {
   const [workshops, setWorkshops] = useState([]);
   const [loadingWorkshops, setLoadingWorkshops] = useState(true);
   const [expandedWorkshopId, setExpandedWorkshopId] = useState(null);
+  const [workshopMemberTab, setWorkshopMemberTab] = useState('confirmed'); // 'confirmed' | 'other'
+  const [editingWorkshop, setEditingWorkshop] = useState(null); // { id, date, location, maxSlots, isCompleted }
   const [newWorkshop, setNewWorkshop] = useState({ date: '', location: '', maxSlots: 26 });
 
   // Login inputs
@@ -140,6 +142,27 @@ export default function AdminPanel() {
         body: JSON.stringify({ isCompleted: !ws.isCompleted })
       });
       if (res.ok) fetchWorkshops();
+    } catch (err) { console.error(err); }
+  };
+
+  const handleSaveEditWorkshop = async (e) => {
+    e.preventDefault();
+    if (!editingWorkshop) return;
+    try {
+      const res = await fetch(`${API_URL}/api/admin/workshops/${editingWorkshop.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: editingWorkshop.date,
+          location: editingWorkshop.location,
+          maxSlots: editingWorkshop.maxSlots,
+          isCompleted: editingWorkshop.isCompleted
+        })
+      });
+      if (res.ok) {
+        setEditingWorkshop(null);
+        fetchWorkshops();
+      }
     } catch (err) { console.error(err); }
   };
 
@@ -704,81 +727,202 @@ export default function AdminPanel() {
                 workshops.map(ws => {
                   const isExpanded = expandedWorkshopId === ws.id;
                   const members = ws.confirmedLeads || [];
+                  const otherLeads = ws.otherLeads || [];
+                  const isEditingThis = editingWorkshop?.id === ws.id;
                   return (
                     <div key={ws.id} className="bg-[#101018] rounded-2xl p-5 border border-white/10 hover:border-white/20 transition-all shadow-lg space-y-4">
-                      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
-                            <h4 className="text-xl font-bold text-white">{ws.date}</h4>
-                            {ws.isCompleted ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/10 text-white/70 border border-white/15">
-                                Past / Completed Batch
-                              </span>
-                            ) : (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                                Active Upcoming Batch
-                              </span>
-                            )}
-                            {ws.isFull && <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-red-500/20 text-red-400 border border-red-500/30">Sold Out</span>}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-4 text-sm text-white/50">
-                            <span className="flex items-center gap-1"><MapPin size={14} className="text-[#3B82F6]" /> {ws.location}</span>
-                            <span className="flex items-center gap-1 text-emerald-400 font-semibold"><Users size={14} /> {ws.slotsBooked} / {ws.maxSlots} Confirmed Booked</span>
-                          </div>
-                        </div>
-                        
-                        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                          <div className="flex-1 md:w-28 h-2.5 bg-black rounded-full overflow-hidden border border-white/5">
-                            <div 
-                              className="h-full bg-[#3B82F6] transition-all" 
-                              style={{ width: `${Math.min(100, (ws.slotsBooked / ws.maxSlots) * 100)}%`, background: ws.isFull ? '#ef4444' : '#3B82F6' }}
+                      {isEditingThis ? (
+                        <form onSubmit={handleSaveEditWorkshop} className="space-y-3 bg-black/50 p-4 rounded-xl border border-blue-500/30">
+                          <div className="text-xs font-black uppercase tracking-wider text-[#3B82F6]">Edit Workshop Details</div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <input
+                              type="text"
+                              required
+                              value={editingWorkshop.date}
+                              onChange={e => setEditingWorkshop({ ...editingWorkshop, date: e.target.value })}
+                              placeholder="Date / Title"
+                              className="px-3 py-2 bg-black border border-white/15 rounded-xl text-white text-sm outline-none focus:border-[#3B82F6]"
+                            />
+                            <input
+                              type="text"
+                              required
+                              value={editingWorkshop.location}
+                              onChange={e => setEditingWorkshop({ ...editingWorkshop, location: e.target.value })}
+                              placeholder="Location"
+                              className="px-3 py-2 bg-black border border-white/15 rounded-xl text-white text-sm outline-none focus:border-[#3B82F6]"
+                            />
+                            <input
+                              type="number"
+                              required
+                              min="1"
+                              value={editingWorkshop.maxSlots}
+                              onChange={e => setEditingWorkshop({ ...editingWorkshop, maxSlots: parseInt(e.target.value, 10) || 1 })}
+                              placeholder="Max Slots"
+                              className="px-3 py-2 bg-black border border-white/15 rounded-xl text-white text-sm outline-none focus:border-[#3B82F6]"
                             />
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedWorkshopId(isExpanded ? null : ws.id)}
-                            className="px-3 py-1.5 rounded-lg bg-[#3B82F6]/15 text-[#3B82F6] border border-[#3B82F6]/30 hover:bg-[#3B82F6]/25 text-xs font-bold cursor-pointer transition-colors"
-                          >
-                            {isExpanded ? 'Hide Members' : `View Members (${members.length})`}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleWorkshopStatus(ws)}
-                            className="px-3 py-1.5 rounded-lg bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 text-xs font-semibold cursor-pointer transition-colors"
-                          >
-                            {ws.isCompleted ? 'Make Active' : 'Mark Completed'}
-                          </button>
-                          <button onClick={() => handleDeleteWorkshop(ws.id)} className="p-2 text-white/40 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer">
-                            <Trash2 size={16} />
-                          </button>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <label className="inline-flex items-center gap-2 text-xs text-white/70 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={!!editingWorkshop.isCompleted}
+                                onChange={e => setEditingWorkshop({ ...editingWorkshop, isCompleted: e.target.checked })}
+                              />
+                              <span>Mark as Past / Completed Batch</span>
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingWorkshop(null)}
+                                className="px-3 py-1.5 rounded-lg bg-white/5 text-white/70 text-xs font-bold hover:bg-white/10 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                className="px-4 py-1.5 rounded-lg bg-[#3B82F6] text-black text-xs font-black hover:bg-[#2563EB] hover:text-white cursor-pointer"
+                              >
+                                Save Changes
+                              </button>
+                            </div>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2 mb-1">
+                              <h4 className="text-xl font-bold text-white">{ws.date}</h4>
+                              {ws.isCompleted ? (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/10 text-white/70 border border-white/15">
+                                  Past / Completed Batch
+                                </span>
+                              ) : (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                                  Active Upcoming Batch
+                                </span>
+                              )}
+                              {ws.isFull && <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-red-500/20 text-red-400 border border-red-500/30">Sold Out</span>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-4 text-sm text-white/50">
+                              <span className="flex items-center gap-1"><MapPin size={14} className="text-[#3B82F6]" /> {ws.location}</span>
+                              <span className="flex items-center gap-1 text-emerald-400 font-semibold"><Users size={14} /> {ws.slotsBooked} / {ws.maxSlots} Confirmed</span>
+                              <span className="text-xs text-white/40">({otherLeads.length} other leads)</span>
+                            </div>
+                          </div>
+                          
+                          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                            <div className="flex-1 md:w-24 h-2.5 bg-black rounded-full overflow-hidden border border-white/5">
+                              <div 
+                                className="h-full bg-[#3B82F6] transition-all" 
+                                style={{ width: `${Math.min(100, (ws.slotsBooked / ws.maxSlots) * 100)}%`, background: ws.isFull ? '#ef4444' : '#3B82F6' }}
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpandedWorkshopId(isExpanded ? null : ws.id);
+                                setWorkshopMemberTab('confirmed');
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#3B82F6]/15 text-[#3B82F6] border border-[#3B82F6]/30 hover:bg-[#3B82F6]/25 text-xs font-bold cursor-pointer transition-colors"
+                            >
+                              {isExpanded ? 'Hide Leads' : `View All Leads (${members.length + otherLeads.length})`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingWorkshop({ id: ws.id, date: ws.date, location: ws.location, maxSlots: ws.maxSlots, isCompleted: ws.isCompleted })}
+                              className="px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 text-xs font-bold cursor-pointer transition-colors flex items-center gap-1"
+                            >
+                              <Edit3 size={12} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleWorkshopStatus(ws)}
+                              className="px-3 py-1.5 rounded-lg bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 text-xs font-semibold cursor-pointer transition-colors"
+                            >
+                              {ws.isCompleted ? 'Make Active' : 'Mark Completed'}
+                            </button>
+                            <button onClick={() => handleDeleteWorkshop(ws.id)} className="p-2 text-white/40 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer">
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </div>
-                      </div>
+                      )}
 
                       {isExpanded && (
-                        <div className="pt-4 border-t border-white/10">
-                          <div className="text-xs font-bold uppercase tracking-wider text-white/50 mb-3">
-                            Confirmed Participants in {ws.date} ({members.length})
+                        <div className="pt-4 border-t border-white/10 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setWorkshopMemberTab('confirmed')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                                  workshopMemberTab === 'confirmed'
+                                    ? 'bg-emerald-500 text-black'
+                                    : 'bg-white/5 text-white/60 hover:bg-white/10'
+                                }`}
+                              >
+                                Confirmed Members ({members.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setWorkshopMemberTab('other')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                                  workshopMemberTab === 'other'
+                                    ? 'bg-blue-500 text-white'
+                                    : 'bg-white/5 text-white/60 hover:bg-white/10'
+                                }`}
+                              >
+                                Remaining / Other Leads ({otherLeads.length})
+                              </button>
+                            </div>
                           </div>
-                          {members.length === 0 ? (
-                            <div className="text-xs text-white/40 py-4 text-center bg-black/40 rounded-xl border border-white/5">
-                              No confirmed members added to this batch yet. Confirm any lead from the CRM and select "{ws.date}" to add them here.
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
-                              {members.map((m, idx) => (
-                                <div key={m.id} className="p-3 rounded-xl bg-black/50 border border-white/10 flex items-center justify-between gap-2">
-                                  <div>
-                                    <div className="text-sm font-bold text-white flex items-center gap-2">
-                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono">#{idx + 1}</span>
-                                      <span>{m.name}</span>
+
+                          {workshopMemberTab === 'confirmed' ? (
+                            members.length === 0 ? (
+                              <div className="text-xs text-white/40 py-4 text-center bg-black/40 rounded-xl border border-white/5">
+                                No confirmed members added to this batch yet. Confirm any lead from the CRM and select "{ws.date}" to add them here.
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                                {members.map((m, idx) => (
+                                  <div key={m.id} className="p-3 rounded-xl bg-black/50 border border-white/10 flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono">#{idx + 1}</span>
+                                        <span>{m.name}</span>
+                                      </div>
+                                      <div className="text-xs text-[#3B82F6] font-mono mt-0.5">{m.phone}</div>
+                                      {m.confirmedNote && <div className="text-[11px] text-white/50 mt-0.5">{m.confirmedNote}</div>}
                                     </div>
-                                    <div className="text-xs text-[#3B82F6] font-mono mt-0.5">{m.phone}</div>
-                                    {m.confirmedNote && <div className="text-[11px] text-white/50 mt-0.5">{m.confirmedNote}</div>}
+                                    <span className="text-[10px] text-white/40 font-semibold">{m.latestCallerName}</span>
                                   </div>
-                                  <span className="text-[10px] text-white/40 font-semibold">{m.latestCallerName}</span>
-                                </div>
-                              ))}
-                            </div>
+                                ))}
+                              </div>
+                            )
+                          ) : (
+                            otherLeads.length === 0 ? (
+                              <div className="text-xs text-white/40 py-4 text-center bg-black/40 rounded-xl border border-white/5">
+                                No remaining unconfirmed leads linked to {ws.date}.
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                                {otherLeads.map((m, idx) => (
+                                  <div key={m.id} className="p-3 rounded-xl bg-black/50 border border-white/10 flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-mono">#{idx + 1}</span>
+                                        <span>{m.name}</span>
+                                      </div>
+                                      <div className="text-xs text-[#3B82F6] font-mono mt-0.5">{m.phone}</div>
+                                      <div className="text-[10px] text-white/60 mt-1">
+                                        Status: <span className="text-amber-300 font-bold">{m.latestOutcome}</span> · Category: {m.leadType}
+                                      </div>
+                                    </div>
+                                    <span className="text-[10px] text-white/40 font-semibold">{m.latestCallerName}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )
                           )}
                         </div>
                       )}

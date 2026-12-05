@@ -291,24 +291,37 @@ app.get('/api/workshops', async (req, res) => {
     const includeConfirmed = req.query.includeConfirmed === 'true';
     const wsFilter = includeCompleted ? {} : { isCompleted: { $ne: true } };
 
-    const [workshops, confirmedRegs] = await Promise.all([
+    const [workshops, allWsRegs] = await Promise.all([
       Workshop.find(wsFilter).sort({ isCompleted: 1, createdAt: -1 }).lean(),
-      Registration.find({ leadType: 'confirmed' })
-        .select('name phone city profession workshopId workshopDate confirmedCourse confirmedNote confirmedAt latestCallerName')
-        .sort({ confirmedAt: -1, createdAt: -1 })
-        .lean()
+      includeConfirmed
+        ? Registration.find({
+            $or: [
+              { leadType: 'confirmed' },
+              { workshopId: { $ne: '' } },
+              { workshopDate: { $ne: '' } }
+            ]
+          })
+            .select('name phone city profession leadType latestOutcome workshopId workshopDate confirmedCourse confirmedNote confirmedAt latestCallerName')
+            .sort({ confirmedAt: -1, createdAt: -1 })
+            .lean()
+        : Registration.find({ leadType: 'confirmed' })
+            .select('workshopId workshopDate confirmedCourse')
+            .lean()
     ]);
 
     const enrichedWorkshops = workshops.map((ws) => {
       const wsIdStr = ws._id.toString();
       const wsDateLower = (ws.date || '').trim().toLowerCase();
 
-      const matchedConfirmed = confirmedRegs.filter((r) => {
+      const matchedAll = allWsRegs.filter((r) => {
         if (r.workshopId && String(r.workshopId) === wsIdStr) return true;
         if (r.workshopDate && r.workshopDate.trim().toLowerCase() === wsDateLower) return true;
         if (r.confirmedCourse && wsDateLower && r.confirmedCourse.toLowerCase().includes(wsDateLower)) return true;
         return false;
       });
+
+      const matchedConfirmed = matchedAll.filter((r) => r.leadType === 'confirmed');
+      const matchedOther = matchedAll.filter((r) => r.leadType !== 'confirmed');
 
       const booked = matchedConfirmed.length;
       return {
@@ -327,9 +340,20 @@ app.get('/api/workshops', async (req, res) => {
             phone: r.phone,
             city: r.city || '',
             profession: r.profession || '',
+            latestOutcome: r.latestOutcome || 'Client Done',
             confirmedCourse: r.confirmedCourse || ws.date,
             confirmedNote: r.confirmedNote || '',
             confirmedAt: r.confirmedAt,
+            latestCallerName: r.latestCallerName || 'Admin'
+          })),
+          otherLeads: matchedOther.map(r => ({
+            id: r._id.toString(),
+            name: r.name,
+            phone: r.phone,
+            city: r.city || '',
+            profession: r.profession || '',
+            leadType: r.leadType || 'original',
+            latestOutcome: r.latestOutcome || 'Pending',
             latestCallerName: r.latestCallerName || 'Admin'
           }))
         } : {})

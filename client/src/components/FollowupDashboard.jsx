@@ -124,6 +124,7 @@ export default function FollowupDashboard({
   const [filterMode, setFilterMode] = useState('All'); 
   const [selectedTagFilter, setSelectedTagFilter] = useState('All');
   const [selectedAdminFilter, setSelectedAdminFilter] = useState('All');
+  const [selectedWorkshopFilter, setSelectedWorkshopFilter] = useState('All');
   
   const [expandedLeadId, setExpandedLeadId] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -490,6 +491,17 @@ export default function FollowupDashboard({
         if ((r.tag || '').trim() !== selectedTagFilter) return false;
       }
 
+      // 2.5 Matches Workshop Filter (optional)
+      if (selectedWorkshopFilter !== 'All') {
+        const ws = workshops.find(w => w.id === selectedWorkshopFilter);
+        const wsDateLower = (ws?.date || '').toLowerCase();
+        const matchesWs =
+          (r.workshopId && String(r.workshopId) === selectedWorkshopFilter) ||
+          (wsDateLower && (r.workshopDate || '').toLowerCase() === wsDateLower) ||
+          (wsDateLower && (r.confirmedCourse || '').toLowerCase().includes(wsDateLower));
+        if (!matchesWs) return false;
+      }
+
       // 3. Matches Search
       const search = searchTerm.toLowerCase().trim();
       if (search) {
@@ -514,7 +526,7 @@ export default function FollowupDashboard({
       
       return false;
     });
-  }, [enrichedRegistrations, activeCategory, selectedTagFilter, selectedAdminFilter, searchTerm, filterMode]);
+  }, [enrichedRegistrations, activeCategory, selectedTagFilter, selectedAdminFilter, selectedWorkshopFilter, workshops, searchTerm, filterMode]);
 
   // Category specific stats
   const categoryStats = useMemo(() => {
@@ -1007,16 +1019,35 @@ export default function FollowupDashboard({
           ))}
         </div>
 
-        {/* Search */}
-        <div className="relative">
-          <Search className="absolute left-3 top-3 text-gray-400" size={16} />
-          <input 
-            type="text" 
-            placeholder={`Search ${activeCategory} leads by name, phone, tag, city, admin, or caller...`}
-            value={searchTerm}
-            onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-            className="w-full pl-9 pr-4 py-2.5 bg-gray-50/60 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
-          />
+        {/* Search & Workshop Filter */}
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-3 text-gray-400" size={16} />
+            <input 
+              type="text" 
+              placeholder={`Search ${activeCategory} leads by name, phone, tag, city, admin, or caller...`}
+              value={searchTerm}
+              onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+              className="w-full pl-9 pr-4 py-2.5 bg-gray-50/60 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
+            />
+          </div>
+
+          {workshops.length > 0 && (
+            <div className="sm:w-64">
+              <select
+                value={selectedWorkshopFilter}
+                onChange={(e) => { setSelectedWorkshopFilter(e.target.value); setCurrentPage(1); }}
+                className="w-full px-3 py-2.5 bg-gray-50/60 border border-gray-300 rounded-xl text-sm font-semibold text-gray-700 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none cursor-pointer"
+              >
+                <option value="All">All Workshops (Batches)</option>
+                {workshops.map(ws => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.date} ({ws.slotsBooked}/{ws.maxSlots}){ws.isCompleted ? ' - Past' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
